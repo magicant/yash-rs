@@ -25,10 +25,12 @@ mod errno;
 mod fd_set;
 mod file_system;
 mod open_flag;
+mod regex;
 mod resource;
 mod signal;
 
 use super::AT_FDCWD;
+use super::AccessMode;
 use super::CaughtSignals;
 use super::Chdir;
 use super::Clock;
@@ -38,6 +40,7 @@ use super::Dir;
 use super::DirEntry;
 use super::Disposition;
 use super::Dup;
+use super::Eaccess;
 use super::Errno;
 use super::Exec;
 use super::Exit;
@@ -294,6 +297,19 @@ impl IsExecutableFile for RealSystem {
         self.fstatat(AT_FDCWD, path, true)
             .is_ok_and(|stat| stat.is_regular_file())
             && self.has_execute_permission(path)
+    }
+}
+
+impl Eaccess for RealSystem {
+    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()> {
+        let mode = match mode {
+            AccessMode::Read => libc::R_OK,
+            AccessMode::Write => libc::W_OK,
+            AccessMode::Execute => libc::X_OK,
+        };
+        unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), mode, libc::AT_EACCESS) }
+            .errno_if_m1()
+            .map(drop)
     }
 }
 
@@ -1186,6 +1202,7 @@ impl Dir for RealDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::Timespec;
 
     #[test]
     fn real_system_directory_entries() {
@@ -1196,6 +1213,18 @@ mod tests {
             count += 1;
         }
         assert!(count > 0);
+    }
+
+    #[test]
+    fn real_system_stat_times_match_std() {
+        use std::os::unix::fs::MetadataExt as _;
+        let system = unsafe { RealSystem::new() };
+        let stat = system.fstatat(AT_FDCWD, c".", true).unwrap();
+        let metadata = std::fs::metadata(".").unwrap();
+        let atime = Timespec::new(metadata.atime(), metadata.atime_nsec() as u32);
+        let mtime = Timespec::new(metadata.mtime(), metadata.mtime_nsec() as u32);
+        assert_eq!(stat.atime(), atime);
+        assert_eq!(stat.mtime(), mtime);
     }
 
     // This test depends on static variables.

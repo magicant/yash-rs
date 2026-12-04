@@ -164,6 +164,7 @@ mod tests {
                         files: Default::default(),
                     },
                     permissions: Default::default(),
+                    ..Default::default()
                 })),
             )
             .unwrap();
@@ -176,6 +177,7 @@ mod tests {
                         target: "bar/dir".into(),
                     },
                     permissions: Default::default(),
+                    ..Default::default()
                 })),
             )
             .unwrap();
@@ -265,6 +267,7 @@ mod tests {
                 Rc::new(RefCell::new(Inode {
                     body: FileBody::Symlink { target: ".".into() },
                     permissions: Default::default(),
+                    ..Default::default()
                 })),
             )
             .unwrap();

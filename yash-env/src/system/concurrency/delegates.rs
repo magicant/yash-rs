@@ -19,10 +19,10 @@
 use super::super::c_string::IntoCStrArray;
 use super::super::resource::{LimitPair, Resource};
 use super::super::{
-    Chdir, Clock, Close, CpuTimes, Dir, Dup, Exec, Exit, Fcntl, FdFlag, Fstat, GetCwd, GetPid,
-    GetPw, GetRlimit, GetUid, Gid, IsExecutableFile, Isatty, Mode, OfdAccess, Open, OpenFlag, Pipe,
-    Result, Seek, SendSignal, SetPgid, SetRlimit, ShellPath, Sigmask, Signals, Sysconf, TcGetPgrp,
-    TcSetPgrp, Times, Uid, Umask, Wait, signal,
+    AccessMode, Chdir, Clock, Close, CpuTimes, Dir, Dup, Eaccess, Exec, Exit, Fcntl, FdFlag, Fstat,
+    GetCwd, GetPid, GetPw, GetRlimit, GetUid, Gid, IsExecutableFile, Isatty, Mode, OfdAccess, Open,
+    OpenFlag, Pipe, RegexMatch, RegexMatchError, Result, Seek, SendSignal, SetPgid, SetRlimit,
+    ShellPath, Sigmask, Signals, Sysconf, TcGetPgrp, TcSetPgrp, Times, Uid, Umask, Wait, signal,
 };
 use super::Concurrent;
 use crate::io::Fd;
@@ -68,6 +68,30 @@ where
     #[inline]
     fn is_executable_file(&self, path: &CStr) -> bool {
         self.inner.is_executable_file(path)
+    }
+}
+
+impl<S> Eaccess for Concurrent<S>
+where
+    S: Eaccess + Sigmask,
+{
+    #[inline]
+    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()> {
+        self.inner.eaccess(path, mode)
+    }
+}
+
+impl<S> RegexMatch for Concurrent<S>
+where
+    S: RegexMatch + Sigmask,
+{
+    #[inline]
+    fn regex_match(
+        &self,
+        regex: &CStr,
+        string: &CStr,
+    ) -> std::result::Result<bool, RegexMatchError> {
+        self.inner.regex_match(regex, string)
     }
 }
 

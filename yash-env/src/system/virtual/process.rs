@@ -662,6 +662,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let reader = OpenFileDescription::new(
             Rc::clone(&file),

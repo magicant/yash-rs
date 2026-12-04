@@ -16,7 +16,7 @@
 
 //! Items about file systems
 
-use super::{Gid, Result, Uid};
+use super::{Gid, Result, Timespec, Uid};
 use crate::io::Fd;
 use crate::path::{Path, PathBuf};
 use crate::str::UnixStr;
@@ -204,7 +204,13 @@ pub trait Stat {
     /// Size of the file in bytes
     #[must_use]
     fn size(&self) -> u64;
-    // TODO: atime, mtime, ctime, (birthtime)
+    /// Time of last access
+    #[must_use]
+    fn atime(&self) -> Timespec;
+    /// Time of last data modification
+    #[must_use]
+    fn mtime(&self) -> Timespec;
+    // TODO: ctime, (birthtime)
 
     /// Returns the device ID and inode number as a tuple.
     ///
@@ -338,6 +344,50 @@ impl<S: IsExecutableFile> IsExecutableFile for Rc<S> {
     #[inline]
     fn is_executable_file(&self, path: &CStr) -> bool {
         (self as &S).is_executable_file(path)
+    }
+}
+
+/// Kind of file access permission
+///
+/// This enum is used with [`Eaccess::eaccess`] to specify the permission to
+/// check.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum AccessMode {
+    /// Permission to read the file
+    Read,
+    /// Permission to write to the file
+    Write,
+    /// Permission to execute the file or search the directory
+    Execute,
+}
+
+/// Trait for checking file access permissions with the effective IDs
+///
+/// This trait declares the `eaccess` method, which checks whether the current
+/// process has a permission to access a file. Unlike the [`access` system
+/// call](https://pubs.opengroup.org/onlinepubs/9799919799/functions/access.html),
+/// the check uses the effective user ID, the effective group ID, and the
+/// supplementary group IDs of the process, as specified in [POSIX XBD 4.7 File
+/// Access Permissions](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_07).
+pub trait Eaccess {
+    /// Checks whether the current process has the specified permission to
+    /// access the file at the specified path.
+    ///
+    /// This method wraps the [`faccessat` system
+    /// call](https://pubs.opengroup.org/onlinepubs/9799919799/functions/faccessat.html)
+    /// called with the `AT_EACCESS` flag. Symbolic links are followed. The
+    /// method returns `Ok(())` if the permission is granted, and
+    /// `Err(Errno::EACCES)` if it is denied. Other errors such as
+    /// `Errno::ENOENT` are returned if the file cannot be accessed for other
+    /// reasons.
+    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()>;
+}
+
+/// Delegates the `Eaccess` trait to the contained instance of `S`
+impl<S: Eaccess> Eaccess for Rc<S> {
+    #[inline]
+    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()> {
+        (self as &S).eaccess(path, mode)
     }
 }
 
