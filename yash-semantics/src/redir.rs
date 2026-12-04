@@ -1229,6 +1229,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Default::default(),
+            ..Default::default()
         };
         let file = Rc::new(RefCell::new(inode));
         let (mut env, state) = env_with_nofile_limit();

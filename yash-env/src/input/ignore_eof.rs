@@ -168,6 +168,7 @@ mod tests {
                         Rc::new(RefCell::new(Inode {
                             body: FileBody::Terminal { content: vec![] },
                             permissions: Mode::empty(),
+                            ..Default::default()
                         })),
                         /* offset = */ 0,
                         /* is_readable = */ true,
@@ -194,6 +195,7 @@ mod tests {
                                 is_native_executable: false,
                             },
                             permissions: Mode::empty(),
+                            ..Default::default()
                         })),
                         /* offset = */ 0,
                         /* is_readable = */ true,

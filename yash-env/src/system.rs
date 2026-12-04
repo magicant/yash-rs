@@ -28,6 +28,8 @@
 //! - [`Close`]: Declares the `close` method for closing file descriptors.
 //! - [`Dup`]: Declares the `dup` and `dup2` methods for duplicating file
 //!   descriptors.
+//! - [`Eaccess`]: Declares the `eaccess` method for checking file access
+//!   permissions with the effective user and group IDs.
 //! - [`Exec`]: Declares the `execve` method for executing new programs.
 //! - [`Exit`]: Declares the `exit` method for terminating the current
 //!   process.
@@ -52,6 +54,8 @@
 //! - [`Open`]: Declares the `open` and other methods for opening files.
 //! - [`Pipe`]: Declares the `pipe` method for creating pipes.
 //! - [`Read`]: Declares the `read` method for reading from file descriptors.
+//! - [`RegexMatch`]: Declares the `regex_match` method for matching strings
+//!   against regular expressions.
 //! - [`Seek`]: Declares the `lseek` method for seeking within file
 //!   descriptors.
 //! - [`Select`]: Declares the `select` method for waiting on multiple file
@@ -105,6 +109,7 @@ mod io;
 mod process;
 #[cfg(unix)]
 pub mod real;
+mod regex;
 pub mod resource;
 mod select;
 mod signal;
@@ -119,8 +124,8 @@ pub use self::errno::Errno;
 pub use self::errno::RawErrno;
 pub use self::errno::Result;
 pub use self::file_system::{
-    AT_FDCWD, Chdir, Dir, DirEntry, FileType, Fstat, GetCwd, IsExecutableFile, Mode, OfdAccess,
-    Open, OpenFlag, RawMode, Seek, Stat, Umask,
+    AT_FDCWD, AccessMode, Chdir, Dir, DirEntry, Eaccess, FileType, Fstat, GetCwd, IsExecutableFile,
+    Mode, OfdAccess, Open, OpenFlag, RawMode, Seek, Stat, Umask,
 };
 #[allow(deprecated, reason = "for backward compatible API")]
 pub use self::future::FlexFuture;
@@ -128,6 +133,7 @@ pub use self::io::{Close, Dup, Fcntl, FdFlag, Pipe, Read, Write};
 pub use self::process::{Exec, Exit, Fork, GetPid, SetPgid, Wait};
 #[cfg(all(doc, unix))]
 use self::real::RealSystem;
+pub use self::regex::{RegexError, RegexMatch, RegexMatchError};
 use self::resource::{GetRlimit, SetRlimit};
 pub use self::select::{FdSet, Select};
 pub use self::signal::{
@@ -136,7 +142,7 @@ pub use self::signal::{
 };
 pub use self::sysconf::{ShellPath, Sysconf};
 pub use self::terminal::{Isatty, TcGetPgrp, TcSetPgrp};
-pub use self::time::{Clock, CpuTimes, Times};
+pub use self::time::{Clock, CpuTimes, Times, Timespec};
 pub use self::user::{GetPw, GetUid, Gid, RawGid, RawUid, Uid};
 #[cfg(doc)]
 use self::r#virtual::VirtualSystem;
