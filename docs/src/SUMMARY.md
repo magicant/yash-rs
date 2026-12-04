@@ -76,7 +76,7 @@
     - [set](builtins/set.md)
     - [shift](builtins/shift.md)
     - [source / . (dot)](builtins/source.md)
-    - [test / [ (bracket)](builtins/test.md)
+    - [test / \[ (bracket)](builtins/test.md)
     - [times](builtins/times.md)
     - [trap](builtins/trap.md)
     - [true](builtins/true.md)
