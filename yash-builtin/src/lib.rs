@@ -88,6 +88,7 @@ pub mod r#return;
 pub mod set;
 pub mod shift;
 pub mod source;
+pub mod test;
 pub mod times;
 pub mod trap;
 pub mod r#true;
@@ -112,9 +113,9 @@ use yash_env::subshell::BlockSignals;
 use yash_env::system::concurrency::{WaitForSignals, WriteAll};
 use yash_env::system::resource::{GetRlimit, SetRlimit};
 use yash_env::system::{
-    Chdir, Clock, Close, Dup, Exec, Exit, Fcntl, Fork, Fstat, GetCwd, GetPid, GetPw, GetUid,
-    IsExecutableFile, Isatty, Open, Pipe, Read, Seek, SendSignal, SetPgid, ShellPath, Sysconf,
-    TcGetPgrp, TcSetPgrp, Times, Umask, Wait, Write,
+    Chdir, Clock, Close, Dup, Eaccess, Exec, Exit, Fcntl, Fork, Fstat, GetCwd, GetPid, GetPw,
+    GetUid, IsExecutableFile, Isatty, Open, Pipe, Read, RegexMatch, Seek, SendSignal, SetPgid,
+    ShellPath, Sysconf, TcGetPgrp, TcSetPgrp, Times, Umask, Wait, Write,
 };
 use yash_env::trap::SignalSystem;
 
@@ -133,6 +134,7 @@ where
         + Clone
         + Close
         + Dup
+        + Eaccess
         + Exec
         + Exit
         + Fcntl
@@ -148,6 +150,7 @@ where
         + Open
         + Pipe
         + Read
+        + RegexMatch
         + RunBlocking
         + RunUnblocking
         + Seek
@@ -176,6 +179,12 @@ where
         (
             ":",
             Builtin::new(Special, |env, args| Box::pin(ready(colon::main(env, args)))),
+        ),
+        (
+            "[",
+            Builtin::new(Substitutive, |env, args| {
+                Box::pin(test::main_bracket(env, args))
+            }),
         ),
         (
             "alias",
@@ -285,6 +294,10 @@ where
             builtin.handles_signals_internally = true;
             builtin
         }),
+        (
+            "test",
+            Builtin::new(Substitutive, |env, args| Box::pin(test::main(env, args))),
+        ),
         (
             "times",
             Builtin::new(Special, |env, args| Box::pin(times::main(env, args))),

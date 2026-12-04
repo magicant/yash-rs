@@ -15,8 +15,17 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 ## [0.27.0] - Unreleased
 
+### Added
+
+- The `test` module, which implements the `test` and `[` built-ins. Its `main`
+  and `main_bracket` functions run the built-ins, and its `HELP` constant
+  describes them for the `help` built-in. `parse` and `evaluate` expose the
+  parsing and evaluation of the expression separately.
+
 ### Changed
 
+- The `iter` function now includes the `test` and `[` built-ins, and it now
+  requires the system type to implement `Eaccess` and `RegexMatch`.
 - Public dependency versions:
     - yash-env 0.17.2 → 0.18.0
     - yash-semantics (optional) 0.21.0 → 0.22.0

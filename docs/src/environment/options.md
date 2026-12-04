@@ -159,7 +159,15 @@ $ echo "$-"
 aCs
 ```
 
-<!-- TODO: test built-in -->
+(Since 3.9.0) The `-o` operator of the [`test` built-in](../builtins/test.md) tests whether an option is set. It accepts option names in the same forms as `set -o`:
+
+```shell
+$ set -o noclobber
+$ test -o clobber && echo on || echo off
+off
+$ test -o noclobber && echo on || echo off
+on
+```
 
 ## Option list
 

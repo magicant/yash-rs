@@ -99,6 +99,7 @@ Yash-rs implements these substitutive built-ins:
 - [`false`](false.md)
 - [`printf`](printf.md)
 - [`pwd`](pwd.md)
+- [`test` and `[`](test.md)
 - [`true`](true.md)
 
 More may be added in the future.

@@ -39,8 +39,8 @@ use yash_env::semantics::{Divert, ExitStatus, exit_or_raise};
 use yash_env::system::concurrency::WriteAll;
 use yash_env::system::resource::GetRlimit;
 use yash_env::system::{
-    Chdir, Concurrent, Disposition, Errno, GetCwd, GetUid, Isatty, Sigaction as _, Signals as _,
-    Sysconf, TcGetPgrp, Times, Umask, Write,
+    Chdir, Concurrent, Disposition, Eaccess, Errno, GetCwd, GetUid, Isatty, RegexMatch,
+    Sigaction as _, Signals as _, Sysconf, TcGetPgrp, Times, Umask, Write,
 };
 use yash_semantics::trap::run_exit_trap;
 use yash_semantics::{Runtime, interactive_read_eval_loop, read_eval_loop};
@@ -97,9 +97,11 @@ async fn run_as_shell_process<S>(env: &mut Env<S>)
 where
     S: Chdir
         + Clone
+        + Eaccess
         + GetCwd
         + GetRlimit
         + GetUid
+        + RegexMatch
         + Runtime
         + Sysconf
         + TcGetPgrp

@@ -50,7 +50,17 @@ This signal-passing behavior is not supported by all shells; in shells that do n
 
 The [`true`](../../builtins/true.md) and [`false`](../../builtins/false.md) utilities simply return an exit status of 0 and 1, respectively. They are often used as placeholders in conditional statements or loops. See the examples in the [And-or lists](#and-or-lists) section below.
 
-<!-- TODO: ## The `test` utility -->
+## The `test` utility
+
+(Since 3.9.0) The [`test`](../../builtins/test.md) utility, also available as `[`, evaluates a conditional expression and returns an exit status of 0 if it is true and 1 if it is false. It is commonly used as the condition of an [`if` command](#if-commands) or an [and-or list](#and-or-lists):
+
+```shell
+$ x=5
+$ [ "$x" -gt 3 ] && echo "greater than 3"
+greater than 3
+$ test -f /nonexistent/file || echo "no such file"
+no such file
+```
 <!-- TODO: ## The double bracket command -->
 
 ## Inverting exit status
