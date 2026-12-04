@@ -38,6 +38,12 @@ A _private dependency_ is used internally and not visible to downstream users.
   functions of the C library where the `libc` crate provides them, and reports
   that regular expressions are unsupported elsewhere. `Concurrent` and `Rc`
   delegate the trait to the inner system.
+- The `test_op` module defines the operators of the primary expressions of
+  the `test` built-in and the `[[ ... ]]` compound command. `UnaryOperator`
+  and `BinaryOperator` parse an operator from its spelling, and each kind of
+  operator has its own evaluation function, such as `FileUnaryOperator::eval`
+  and `compare_versions`. `evaluate_unary` and `evaluate_binary` dispatch an
+  operator to the function for its kind.
 - `VirtualSystem` implements `RegexMatch` by calling the matcher in the new
   `SystemState::regex_matcher` field, which tests can set to any implementor
   of the new `system::r#virtual::RegexMatcher` trait.
