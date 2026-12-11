@@ -38,7 +38,7 @@ use yash_env::source::Location;
 use yash_env::source::pretty::{Footnote, FootnoteType, Report, ReportType, Snippet};
 use yash_env::system::concurrency::WriteAll;
 use yash_env::system::{Access, Fstat, GetUid, Isatty, RegexMatch};
-use yash_env::test_op::{self, BinaryOperator, RegexOperatorError};
+use yash_env::test_op::{self, ParsedBinaryOperator, RegexOperatorError};
 
 mod syntax;
 
@@ -199,7 +199,7 @@ where
             .map_err(|e| Error::new(e.into(), operand)),
         Expression::Binary {
             lhs,
-            operator: BinaryOperator::Integer(comparison),
+            operator: ParsedBinaryOperator::Integer(comparison),
             rhs,
             ..
         } => {
@@ -209,7 +209,7 @@ where
         }
         Expression::Binary {
             lhs,
-            operator,
+            operator: ParsedBinaryOperator::Other(operator),
             operator_field,
             rhs,
         } => test_op::evaluate_binary(env, &lhs.value, *operator, &rhs.value).map_err(|e| {

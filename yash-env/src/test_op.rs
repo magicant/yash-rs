@@ -22,8 +22,8 @@
 //! or `a -eq b`; combining primary expressions with `!`, `-a`, `&&`, etc. is
 //! left to the user of this module.
 //!
-//! [`UnaryOperator`] and [`BinaryOperator`] represent the operators. They
-//! implement [`FromStr`] to parse an operator from its spelling. The operators
+//! [`UnaryOperator`] and [`ParsedBinaryOperator`] represent the operators.
+//! They implement [`FromStr`] to parse an operator from its spelling. The operators
 //! are grouped by the kind of their operands, and each group has its own
 //! evaluation function that takes only what it needs:
 //!
@@ -39,7 +39,9 @@
 //! [`evaluate_unary`] and [`evaluate_binary`] dispatch an operator to the
 //! function for its group. Integer comparison is the exception: since the
 //! `test` built-in and the `[[ ... ]]` compound command convert integer
-//! operands differently, the caller converts the operands and calls
+//! operands differently, [`ParsedBinaryOperator`] separates integer comparison
+//! ([`ParsedBinaryOperator::Integer`]) from the other binary operators
+//! ([`BinaryOperator`]), and the caller converts the operands and calls
 //! [`Comparison::eval`] directly.
 
 mod file;
@@ -224,16 +226,17 @@ impl Comparison {
     }
 }
 
-/// Binary operator
+/// Binary operator other than integer comparison
+///
+/// Integer comparison operators are not included because their operands are
+/// converted differently by the `test` built-in and the `[[ ... ]]` compound
+/// command. See [`ParsedBinaryOperator`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BinaryOperator {
     /// Operator that examines two files
     File(FileBinaryOperator),
     /// Operator that compares two strings
     String(StringBinaryOperator),
-    /// Operator that compares two integers (`-eq`, `-ne`, `-lt`, `-le`, `-gt`,
-    /// `-ge`)
-    Integer(Comparison),
     /// Operator that compares two version numbers (`-veq`, `-vne`, `-vlt`,
     /// `-vle`, `-vgt`, `-vge`)
     Version(Comparison),
@@ -264,12 +267,6 @@ impl FromStr for BinaryOperator {
             "<=" => String(S::LessEqual),
             ">" => String(S::Greater),
             ">=" => String(S::GreaterEqual),
-            "-eq" => Integer(C::Equal),
-            "-ne" => Integer(C::NotEqual),
-            "-lt" => Integer(C::Less),
-            "-le" => Integer(C::LessEqual),
-            "-gt" => Integer(C::Greater),
-            "-ge" => Integer(C::GreaterEqual),
             "-veq" => Version(C::Equal),
             "-vne" => Version(C::NotEqual),
             "-vlt" => Version(C::Less),
@@ -278,6 +275,39 @@ impl FromStr for BinaryOperator {
             "-vge" => Version(C::GreaterEqual),
             "=~" => Regex,
             _ => return Err(NotAnOperator),
+        })
+    }
+}
+
+/// Binary operator, including integer comparison
+///
+/// This enum is the result of parsing a binary operator. It separates integer
+/// comparison from the other binary operators, which [`evaluate_binary`] can
+/// evaluate.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ParsedBinaryOperator {
+    /// Operator that compares two integers (`-eq`, `-ne`, `-lt`, `-le`, `-gt`,
+    /// `-ge`)
+    Integer(Comparison),
+    /// Other binary operator
+    Other(BinaryOperator),
+}
+
+impl FromStr for ParsedBinaryOperator {
+    type Err = NotAnOperator;
+
+    /// Parses a binary operator.
+    fn from_str(s: &str) -> Result<Self, NotAnOperator> {
+        use Comparison as C;
+        use ParsedBinaryOperator::*;
+        Ok(match s {
+            "-eq" => Integer(C::Equal),
+            "-ne" => Integer(C::NotEqual),
+            "-lt" => Integer(C::Less),
+            "-le" => Integer(C::LessEqual),
+            "-gt" => Integer(C::Greater),
+            "-ge" => Integer(C::GreaterEqual),
+            _ => Other(s.parse()?),
         })
     }
 }
@@ -410,13 +440,6 @@ where
 ///
 /// This function dispatches the operator to the evaluation function for its
 /// kind.
-///
-/// # Panics
-///
-/// This function panics if the operator is [`BinaryOperator::Integer`]. The
-/// caller should convert the operands to integers and call
-/// [`Comparison::eval`] instead, because the `test` built-in and the `[[ ...
-/// ]]` compound command convert the operands in different ways.
 pub fn evaluate_binary<S>(
     env: &Env<S>,
     lhs: &str,
@@ -429,9 +452,6 @@ where
     Ok(match operator {
         BinaryOperator::File(operator) => operator.eval(&env.system, lhs, rhs),
         BinaryOperator::String(operator) => operator.eval(lhs, rhs),
-        BinaryOperator::Integer(_) => {
-            panic!("integer comparison must be evaluated by the caller")
-        }
         BinaryOperator::Version(comparison) => comparison.matches(compare_versions(lhs, rhs)),
         BinaryOperator::Regex => regex_match(&env.system, lhs, rhs)?,
     })
@@ -507,10 +527,6 @@ mod tests {
             ))
         );
         assert_eq!(
-            "-le".parse(),
-            Ok(BinaryOperator::Integer(Comparison::LessEqual))
-        );
-        assert_eq!(
             "-vgt".parse(),
             Ok(BinaryOperator::Version(Comparison::Greater))
         );
@@ -523,6 +539,32 @@ mod tests {
         assert_eq!("-o".parse::<BinaryOperator>(), Err(NotAnOperator));
         assert_eq!("-f".parse::<BinaryOperator>(), Err(NotAnOperator));
         assert_eq!("====".parse::<BinaryOperator>(), Err(NotAnOperator));
+        assert_eq!("-eq".parse::<BinaryOperator>(), Err(NotAnOperator));
+    }
+
+    #[test]
+    fn parsed_binary_operator_from_str() {
+        assert_eq!(
+            "-le".parse(),
+            Ok(ParsedBinaryOperator::Integer(Comparison::LessEqual))
+        );
+        assert_eq!(
+            "-ge".parse(),
+            Ok(ParsedBinaryOperator::Integer(Comparison::GreaterEqual))
+        );
+        assert_eq!(
+            "=".parse(),
+            Ok(ParsedBinaryOperator::Other(BinaryOperator::String(
+                StringBinaryOperator::Equal
+            )))
+        );
+        assert_eq!(
+            "-vle".parse(),
+            Ok(ParsedBinaryOperator::Other(BinaryOperator::Version(
+                Comparison::LessEqual
+            )))
+        );
+        assert_eq!("-a".parse::<ParsedBinaryOperator>(), Err(NotAnOperator));
     }
 
     #[test]
@@ -766,13 +808,5 @@ mod tests {
             evaluate_binary(&env, "a", regex, "a\0"),
             Err(Error::Regex(RegexOperatorError::NullCharacter))
         );
-    }
-
-    #[test]
-    #[should_panic(expected = "integer comparison")]
-    fn evaluate_binary_panics_on_integer_comparison() {
-        let env = Env::with_system(VirtualSystem::new());
-        let operator = BinaryOperator::Integer(Comparison::Equal);
-        _ = evaluate_binary(&env, "1", operator, "1");
     }
 }

@@ -19,7 +19,7 @@
 use super::{Error, ErrorCause, NonPortable};
 use std::str::FromStr as _;
 use yash_env::semantics::Field;
-use yash_env::test_op::{BinaryOperator, UnaryOperator};
+use yash_env::test_op::{ParsedBinaryOperator, UnaryOperator};
 
 /// Expression of the `test` built-in
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,7 +37,7 @@ pub enum Expression<'a> {
     /// Primary expression with a binary operator
     Binary {
         lhs: &'a Field,
-        operator: BinaryOperator,
+        operator: ParsedBinaryOperator,
         operator_field: &'a Field,
         rhs: &'a Field,
     },
@@ -76,8 +76,8 @@ fn unary_operator(field: &Field) -> Option<UnaryOperator> {
     UnaryOperator::from_str(&field.value).ok()
 }
 
-fn binary_operator(field: &Field) -> Option<BinaryOperator> {
-    BinaryOperator::from_str(&field.value).ok()
+fn binary_operator(field: &Field) -> Option<ParsedBinaryOperator> {
+    ParsedBinaryOperator::from_str(&field.value).ok()
 }
 
 impl<'a> Parser<'a> {
@@ -285,7 +285,9 @@ pub fn parse(args: &[Field]) -> Result<Parsed<'_>, Error> {
 mod tests {
     use super::*;
     use assert_matches::assert_matches;
-    use yash_env::test_op::{FileUnaryOperator, StringBinaryOperator, StringUnaryOperator};
+    use yash_env::test_op::{
+        BinaryOperator, FileUnaryOperator, StringBinaryOperator, StringUnaryOperator,
+    };
 
     fn parse_ok(args: &[Field]) -> Parsed<'_> {
         parse(args).unwrap()
@@ -350,7 +352,9 @@ mod tests {
             parsed.expression,
             Expression::Binary {
                 lhs: &args[0],
-                operator: BinaryOperator::String(StringBinaryOperator::Equal),
+                operator: ParsedBinaryOperator::Other(BinaryOperator::String(
+                    StringBinaryOperator::Equal
+                )),
                 operator_field: &args[1],
                 rhs: &args[2],
             }
