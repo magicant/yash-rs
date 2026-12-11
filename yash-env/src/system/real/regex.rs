@@ -43,15 +43,21 @@ mod imp {
     use std::ptr::null_mut;
 
     /// Compiled regular expression that is freed on drop
-    struct Regex(libc::regex_t);
+    ///
+    /// The `regex_t` is kept in `MaybeUninit` because `regcomp` may leave some
+    /// of its fields uninitialized.
+    struct Regex(MaybeUninit<libc::regex_t>);
 
     impl Drop for Regex {
         fn drop(&mut self) {
-            unsafe { libc::regfree(&mut self.0) }
+            unsafe { libc::regfree(self.0.as_mut_ptr()) }
         }
     }
 
     /// Returns the error message for the error code.
+    ///
+    /// `regex` must be the argument that was passed to the `regcomp` or
+    /// `regexec` call that returned `code`.
     fn error_message(code: c_int, regex: *const libc::regex_t) -> String {
         let size = unsafe { libc::regerror(code, regex, null_mut(), 0) };
         let mut buffer = vec![0u8; size];
@@ -68,14 +74,14 @@ mod imp {
             let message = error_message(code, raw.as_ptr());
             return Err(Error { message }.into());
         }
-        let regex = Regex(unsafe { raw.assume_init() });
+        let regex = Regex(raw);
 
-        let code = unsafe { libc::regexec(&regex.0, string.as_ptr(), 0, null_mut(), 0) };
+        let code = unsafe { libc::regexec(regex.0.as_ptr(), string.as_ptr(), 0, null_mut(), 0) };
         match code {
             0 => Ok(true),
             libc::REG_NOMATCH => Ok(false),
             _ => Err(Error {
-                message: error_message(code, &regex.0),
+                message: error_message(code, regex.0.as_ptr()),
             }
             .into()),
         }
