@@ -28,6 +28,7 @@ use std::ffi::CStr;
         target_os = "android",
         target_os = "dragonfly",
         target_os = "freebsd",
+        target_os = "haiku",
         target_os = "l4re",
         target_os = "linux",
         target_os = "netbsd",
@@ -41,6 +42,18 @@ mod imp {
     use std::ffi::{CStr, c_int};
     use std::mem::MaybeUninit;
     use std::ptr::null_mut;
+
+    #[cfg(not(target_os = "haiku"))]
+    use libc::{REG_EXTENDED, REG_NOMATCH, REG_NOSUB};
+
+    // The libc crate does not define these constants for Haiku. The values are
+    // taken from Haiku's <regex.h>.
+    #[cfg(target_os = "haiku")]
+    const REG_EXTENDED: c_int = 1;
+    #[cfg(target_os = "haiku")]
+    const REG_NOSUB: c_int = 1 << 3;
+    #[cfg(target_os = "haiku")]
+    const REG_NOMATCH: c_int = 1;
 
     /// Compiled regular expression that is freed on drop
     ///
@@ -68,7 +81,7 @@ mod imp {
 
     pub fn regex_match(regex: &CStr, string: &CStr) -> Result<bool, MatchError> {
         let mut raw = MaybeUninit::<libc::regex_t>::uninit();
-        let flags = libc::REG_EXTENDED | libc::REG_NOSUB;
+        let flags = REG_EXTENDED | REG_NOSUB;
         let code = unsafe { libc::regcomp(raw.as_mut_ptr(), regex.as_ptr(), flags) };
         if code != 0 {
             let message = error_message(code, raw.as_ptr());
@@ -79,7 +92,7 @@ mod imp {
         let code = unsafe { libc::regexec(regex.0.as_ptr(), string.as_ptr(), 0, null_mut(), 0) };
         match code {
             0 => Ok(true),
-            libc::REG_NOMATCH => Ok(false),
+            REG_NOMATCH => Ok(false),
             _ => Err(Error {
                 message: error_message(code, regex.0.as_ptr()),
             }
@@ -95,6 +108,7 @@ mod imp {
         target_os = "android",
         target_os = "dragonfly",
         target_os = "freebsd",
+        target_os = "haiku",
         target_os = "l4re",
         target_os = "linux",
         target_os = "netbsd",
