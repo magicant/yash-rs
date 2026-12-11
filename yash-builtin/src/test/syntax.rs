@@ -67,6 +67,9 @@ const POSIX_BINARY_OPERATORS: &[&str] = &[
     "=", "!=", "<", ">", "-eq", "-ne", "-gt", "-ge", "-lt", "-le", "-ef", "-nt", "-ot",
 ];
 
+#[cfg(test)]
+mod experiment;
+
 /// Parser state
 struct Parser<'a> {
     non_portable: Option<(&'a Field, NonPortable)>,
