@@ -90,7 +90,7 @@ For `=~`, the regular expression is a POSIX extended regular expression interpre
 | `INTEGER1 -gt INTEGER2` | *integer1* is greater than *integer2* |
 | `INTEGER1 -ge INTEGER2` | *integer1* is greater than or equal to *integer2* |
 
-The operands are decimal integers optionally preceded by `+` or `-`, in the range of 64-bit signed integers. Leading zeros do not make an octal number: `010` is ten. Spaces around the digits are not allowed.
+The operands are decimal integers optionally preceded by `+` or `-`, in the range of 64-bit signed integers. Leading zeros do not make an octal number: `010` is ten.
 
 ### Version number operators
 
@@ -193,12 +193,24 @@ ok
 The `test` utility is specified by POSIX.1-2024. The following features are extensions that POSIX does not require:
 
 - The operators `-G`, `-k`, `-N`, `-O`, `-o`, `-v`, `==`, `===`, `!==`, `<=`, `>=`, `=~`, and the version number operators
-- The binary `-a` and `-o` operators and the parentheses, which POSIX.1-2024 removed
+- The binary `-a` and `-o` operators and the parentheses for grouping, which POSIX.1-2024 removed
 - Expressions with more than four arguments, whose results POSIX does not specify
 
-POSIX requires `<` and `>` to compare strings in the collating order of the current locale. The built-in currently compares them in the order of Unicode code points.
+Scripts should combine conditions with the shell syntax, such as `&&`, `||`, and [grouping](../language/commands/grouping.md), rather than with the `-a` and `-o` operators and the parentheses. The shell syntax works in all POSIX shells, and it does not suffer from the ambiguity that arises when an operand looks like an operator:
+
+```shell
+$ x='!' y=foo
+$ [ "$x" = '!' ] && [ -n "$y" ] && echo yes
+yes
+$ { [ -d / ] || [ -d /nonexistent ]; } && [ "$y" != bar ] && echo yes
+yes
+```
+
+POSIX requires `<` and `>` to compare strings in the collating order of the current locale. The built-in currently compares them in the order of Unicode code points. This may change when locale support is added in the future.
 
 POSIX does not specify how integer operands are written. Some shells accept spaces around the integer, and some evaluate the operand as an arithmetic expression.
+
+POSIX allows the built-in to return any exit status greater than 1 on an error, so portable scripts should not expect exactly 2.
 
 When the [`portable` option](../environment/options.md#portable) is set, the built-in rejects the extensions listed above.
 

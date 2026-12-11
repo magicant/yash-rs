@@ -159,7 +159,7 @@ $ echo "$-"
 aCs
 ```
 
-(Since 3.9.0) The `-o` operator of the [`test` built-in](../builtins/test.md) tests whether an option is set. It accepts option names in the same forms as `set -o`:
+(Since 3.9.0) The `-o` operator of the [`test` built-in](../builtins/test.md) tests whether an option is set:
 
 ```shell
 $ set -o noclobber

@@ -52,12 +52,14 @@ The [`true`](../../builtins/true.md) and [`false`](../../builtins/false.md) util
 
 ## The `test` utility
 
-(Since 3.9.0) The [`test`](../../builtins/test.md) utility, also available as `[`, evaluates a conditional expression and returns an exit status of 0 if it is true and 1 if it is false. It is commonly used as the condition of an [`if` command](#if-commands) or an [and-or list](#and-or-lists):
+(Since 3.9.0) The [`test`](../../builtins/test.md) utility, also available as `[`, evaluates a conditional expression and returns an exit status of 0 if it is true and 1 if it is false. It is commonly used as the condition of an [`if` command](#if-commands), a [loop](loops.md#while-and-until-loops), or an [and-or list](#and-or-lists):
 
 ```shell
-$ x=5
-$ [ "$x" -gt 3 ] && echo "greater than 3"
-greater than 3
+$ i=1
+$ while [ "$i" -le 3 ]; do echo "$i"; i=$((i + 1)); done
+1
+2
+3
 $ test -f /nonexistent/file || echo "no such file"
 no such file
 ```
