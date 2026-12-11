@@ -49,6 +49,8 @@ A _private dependency_ is used internally and not visible to downstream users.
 - The `system::Stat` trait now requires the `atime` and `mtime` methods.
 - `system::r#virtual::Inode::default` now returns a file owned by user ID 1 and
   group ID 1, the default IDs of a virtual process.
+- `VirtualSystem::open` now makes a new file owned by the effective user and
+  group IDs of the current process.
 - On Redox, `RealSystem::is_executable_file` now checks the permission with the
   effective IDs rather than the real IDs.
 - Private dependency versions:

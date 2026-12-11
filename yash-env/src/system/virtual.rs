@@ -413,7 +413,9 @@ impl VirtualSystem {
         mode: Mode,
     ) -> Result<(Rc<RefCell<Inode>>, bool, bool)> {
         let path = self.resolve_relative_path(Path::new(UnixStr::from_bytes(path.to_bytes())));
-        let umask = self.current_process().umask;
+        let process = self.current_process();
+        let (umask, euid, egid) = (process.umask, process.euid(), process.egid());
+        drop(process);
 
         let mut state = self.state.borrow_mut();
         let file = match state.file_system.get(&path) {
@@ -436,6 +438,8 @@ impl VirtualSystem {
             Err(Errno::ENOENT) if flags.contains(OpenFlag::Create) => {
                 let mut inode = Inode::new([]);
                 inode.permissions = mode.difference(umask);
+                inode.owner = euid;
+                inode.group = egid;
                 let inode = Rc::new(RefCell::new(inode));
                 state.file_system.save(&path, Rc::clone(&inode))?;
                 inode
@@ -2532,6 +2536,32 @@ mod tests {
         let file = system.state.borrow().file_system.get("file").unwrap();
         let file = file.borrow();
         assert_eq!(file.permissions, Mode::from_bits_retain(0o652));
+    }
+
+    #[test]
+    fn open_creating_non_existing_file_with_effective_ids() {
+        let system = VirtualSystem::new();
+        let mut process = system.current_process_mut();
+        process.set_uid(Uid(10));
+        process.set_euid(Uid(11));
+        process.set_gid(Gid(20));
+        process.set_egid(Gid(21));
+        drop(process);
+        system
+            .open(
+                c"file",
+                OfdAccess::WriteOnly,
+                OpenFlag::Create.into(),
+                Mode::ALL_9,
+            )
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+
+        let file = system.state.borrow().file_system.get("file").unwrap();
+        let file = file.borrow();
+        assert_eq!(file.owner, Uid(11));
+        assert_eq!(file.group, Gid(21));
     }
 
     #[test]
