@@ -463,7 +463,7 @@ mod tests {
     use super::*;
     use crate::option::Option::{Clobber, ErrExit, Interactive};
     use crate::option::State::{Off, On};
-    use crate::system::r#virtual::{RegexMatcher, VirtualSystem};
+    use crate::system::r#virtual::{FileBody, RegexMatcher, VirtualSystem};
     use crate::variable::{Scope, Value};
     use std::ffi::CStr;
     use std::rc::Rc;
@@ -777,10 +777,13 @@ mod tests {
     #[test]
     fn evaluate_unary_terminal_parses_file_descriptor() {
         let system = VirtualSystem::new();
+        // Make the standard input a terminal.
+        let stdin = system.state.borrow().file_system.get("/dev/stdin").unwrap();
+        stdin.borrow_mut().body = FileBody::Terminal { content: vec![] };
         let env = Env::with_system(system);
-        // The virtual system has no terminals, so every valid number is false.
+        assert_eq!(evaluate_unary(&env, UnaryOperator::Terminal, "0"), Ok(true));
         assert_eq!(
-            evaluate_unary(&env, UnaryOperator::Terminal, "0"),
+            evaluate_unary(&env, UnaryOperator::Terminal, "1"),
             Ok(false)
         );
         assert_eq!(
