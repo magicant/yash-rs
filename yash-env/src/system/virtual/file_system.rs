@@ -219,7 +219,7 @@ impl Inode {
 
     /// Returns the metadata of the file.
     ///
-    /// The `dev` and `nlink` fields are always 1.
+    /// Currently, the `dev` and `nlink` fields are always 1.
     #[must_use]
     pub fn stat(&self) -> Stat {
         Stat {
