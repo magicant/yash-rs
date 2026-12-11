@@ -262,7 +262,7 @@ test '(' a ')'
 __IN__
 
 test_O -d -e 2 'five arguments is rejected with portable option' -o portable
-test a = a = a
+test ! ! ! ! x
 __IN__
 
 test_O -d -e 2 'operator == operator is rejected with portable option' -o portable
