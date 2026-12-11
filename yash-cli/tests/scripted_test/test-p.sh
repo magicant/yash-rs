@@ -271,10 +271,6 @@ test_OE -e 0 'operator -eq with leading zero'
 test 010 -eq 10
 __IN__
 
-test_OE -e 0 'operator -eq with plus sign'
-test +1 -eq 1
-__IN__
-
 test_OE -e 0 'operator -ne with different integers'
 test 1 -ne 2
 __IN__

@@ -205,6 +205,10 @@ test_OE -e 1 'leading zeros in integer'
 test 0010 -eq 8
 __IN__
 
+test_OE -e 0 'plus sign in integer'
+test +1 -eq 1
+__IN__
+
 test_OE -e 0 'large integer'
 test 9223372036854775807 -gt -9223372036854775808
 __IN__
