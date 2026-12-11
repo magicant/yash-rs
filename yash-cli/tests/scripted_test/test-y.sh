@@ -92,6 +92,11 @@ test_OE -e 1 'operator >= with smaller string'
 test a '>=' b
 __IN__
 
+(
+# Regular expressions are not available on some platforms. Skip the test cases
+# that need them where the testee does not support them.
+"$TESTEE" -c 'test a =~ a' 2>/dev/null || skip="true"
+
 test_OE -e 0 'operator =~ with matching string'
 test abc =~ 'b+c$'
 __IN__
@@ -99,6 +104,8 @@ __IN__
 test_OE -e 1 'operator =~ with non-matching string'
 test abc =~ '^b'
 __IN__
+
+)
 
 test_OE -e 0 'operator -veq with equivalent versions'
 test 0.1.2-3 -veq 00.001.02-3
