@@ -1233,9 +1233,13 @@ mod tests {
     #[test]
     fn real_system_stat_times_match_std() {
         use std::os::unix::fs::MetadataExt as _;
+        // Use a file that no other test accesses, so that its access time does
+        // not change between the two snapshots.
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = CString::new(file.path().as_os_str().as_bytes()).unwrap();
         let system = unsafe { RealSystem::new() };
-        let stat = system.fstatat(AT_FDCWD, c".", true).unwrap();
-        let metadata = std::fs::metadata(".").unwrap();
+        let stat = system.fstatat(AT_FDCWD, &path, true).unwrap();
+        let metadata = std::fs::metadata(file.path()).unwrap();
         let atime = Timespec::new(metadata.atime(), metadata.atime_nsec() as u32);
         let mtime = Timespec::new(metadata.mtime(), metadata.mtime_nsec() as u32);
         assert_eq!(stat.atime(), atime);
