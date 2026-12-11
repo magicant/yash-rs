@@ -26,12 +26,8 @@ A _private dependency_ is used internally and not visible to downstream users.
   fields, which `Inode::stat` reports in the returned `Stat`. Tests can set the
   owner and timestamps of a virtual file through them.
 - `system::r#virtual::Stat` now has the `atime` and `mtime` fields.
-- `system::Eaccess` checks whether the current process may read, write, or
-  execute a file, judged by the effective user and group IDs as POSIX specifies
-  for file access permissions. `system::AccessMode` selects the permission to
-  check. `RealSystem`, `VirtualSystem`, `Concurrent`, and `Rc` implement the
-  trait. The `VirtualSystem` implementation compares the effective IDs of the
-  process with the owner and group of the file.
+- `system::Access` declares the `faccessat` method, which checks file access
+  permissions. `system::AccessMode` and `system::AccessFlag` are its arguments.
 - `system::RegexMatch` matches a string against a POSIX extended regular
   expression. `system::RegexMatchError` and `system::RegexError` describe its
   errors. `RealSystem` implements the trait with the `regcomp` and `regexec`
@@ -53,6 +49,10 @@ A _private dependency_ is used internally and not visible to downstream users.
 - The `system::Stat` trait now requires the `atime` and `mtime` methods.
 - `system::r#virtual::Inode::default` now returns a file owned by user ID 1 and
   group ID 1, the default IDs of a virtual process.
+- On Redox, `RealSystem::is_executable_file` now checks the permission with the
+  effective IDs rather than the real IDs.
+- Private dependency versions:
+    - libc 0.2.171 → 0.2.187
 
 ## [0.17.3] - 2026-11-22
 

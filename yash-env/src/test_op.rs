@@ -50,7 +50,7 @@ pub use self::version::compare_versions;
 use crate::Env;
 use crate::io::Fd;
 use crate::option::{OptionSet, canonicalize, parse_long};
-use crate::system::{Eaccess, Fstat, GetUid, Isatty, RegexError, RegexMatch, RegexMatchError};
+use crate::system::{Access, Fstat, GetUid, Isatty, RegexError, RegexMatch, RegexMatchError};
 use crate::variable::VariableSet;
 use std::cmp::Ordering;
 use std::ffi::CString;
@@ -393,7 +393,7 @@ pub fn evaluate_unary<S>(
     operand: &str,
 ) -> Result<bool, Error>
 where
-    S: Eaccess + Fstat + GetUid + Isatty,
+    S: Access + Fstat + GetUid + Isatty,
 {
     Ok(match operator {
         UnaryOperator::File(operator) => operator.eval(&env.system, operand),

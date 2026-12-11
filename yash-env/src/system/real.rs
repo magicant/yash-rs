@@ -30,6 +30,8 @@ mod resource;
 mod signal;
 
 use super::AT_FDCWD;
+use super::Access;
+use super::AccessFlag;
 use super::AccessMode;
 use super::CaughtSignals;
 use super::Chdir;
@@ -40,7 +42,6 @@ use super::Dir;
 use super::DirEntry;
 use super::Disposition;
 use super::Dup;
-use super::Eaccess;
 use super::Errno;
 use super::Exec;
 use super::Exit;
@@ -254,17 +255,6 @@ impl RealSystem {
     pub unsafe fn new() -> Self {
         RealSystem(())
     }
-
-    // TODO Should use AT_EACCESS on all platforms
-    #[cfg(not(target_os = "redox"))]
-    fn has_execute_permission(&self, path: &CStr) -> bool {
-        (unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::X_OK, libc::AT_EACCESS) })
-            != -1
-    }
-    #[cfg(target_os = "redox")]
-    fn has_execute_permission(&self, path: &CStr) -> bool {
-        (unsafe { libc::access(path.as_ptr(), libc::X_OK) }) != -1
-    }
 }
 
 impl Fstat for RealSystem {
@@ -296,18 +286,43 @@ impl IsExecutableFile for RealSystem {
     fn is_executable_file(&self, path: &CStr) -> bool {
         self.fstatat(AT_FDCWD, path, true)
             .is_ok_and(|stat| stat.is_regular_file())
-            && self.has_execute_permission(path)
+            && self
+                .faccessat(
+                    AT_FDCWD,
+                    path,
+                    AccessMode::Execute.into(),
+                    AccessFlag::EffectiveIds.into(),
+                )
+                .is_ok()
     }
 }
 
-impl Eaccess for RealSystem {
-    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()> {
-        let mode = match mode {
-            AccessMode::Read => libc::R_OK,
-            AccessMode::Write => libc::W_OK,
-            AccessMode::Execute => libc::X_OK,
+impl Access for RealSystem {
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()> {
+        let raw_mode = if mode.is_empty() {
+            libc::F_OK
+        } else {
+            mode.iter()
+                .map(|mode| match mode {
+                    AccessMode::Read => libc::R_OK,
+                    AccessMode::Write => libc::W_OK,
+                    AccessMode::Execute => libc::X_OK,
+                })
+                .fold(0, |acc, bit| acc | bit)
         };
-        unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), mode, libc::AT_EACCESS) }
+        let raw_flags = flags
+            .iter()
+            .map(|flag| match flag {
+                AccessFlag::EffectiveIds => libc::AT_EACCESS,
+            })
+            .fold(0, |acc, bit| acc | bit);
+        unsafe { libc::faccessat(dir_fd.0, path.as_ptr(), raw_mode, raw_flags) }
             .errno_if_m1()
             .map(drop)
     }

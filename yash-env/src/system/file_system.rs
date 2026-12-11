@@ -349,45 +349,72 @@ impl<S: IsExecutableFile> IsExecutableFile for Rc<S> {
 
 /// Kind of file access permission
 ///
-/// This enum is used with [`Eaccess::eaccess`] to specify the permission to
-/// check.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+/// A set of `AccessMode` values is passed to [`Access::faccessat`] to specify
+/// the permissions to check. An empty set checks only whether the file exists.
+#[derive(Debug, EnumSetType, Hash)]
 pub enum AccessMode {
-    /// Permission to read the file
+    /// Permission to read the file (`R_OK`)
     Read,
-    /// Permission to write to the file
+    /// Permission to write to the file (`W_OK`)
     Write,
-    /// Permission to execute the file or search the directory
+    /// Permission to execute the file or search the directory (`X_OK`)
     Execute,
 }
 
-/// Trait for checking file access permissions with the effective IDs
+/// Option for [`Access::faccessat`]
+#[derive(Debug, EnumSetType, Hash)]
+#[non_exhaustive]
+pub enum AccessFlag {
+    /// Check the permissions with the effective user and group IDs instead of
+    /// the real ones (`AT_EACCESS`)
+    EffectiveIds,
+}
+
+/// Trait for checking file access permissions
 ///
-/// This trait declares the `eaccess` method, which checks whether the current
-/// process has a permission to access a file. Unlike the [`access` system
-/// call](https://pubs.opengroup.org/onlinepubs/9799919799/functions/access.html),
-/// the check uses the effective user ID, the effective group ID, and the
-/// supplementary group IDs of the process, as specified in [POSIX XBD 4.7 File
-/// Access Permissions](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_07).
-pub trait Eaccess {
-    /// Checks whether the current process has the specified permission to
+/// This trait declares the `faccessat` method, which checks whether the current
+/// process has permissions to access a file.
+pub trait Access {
+    /// Checks whether the current process has the specified permissions to
     /// access the file at the specified path.
     ///
     /// This method wraps the [`faccessat` system
-    /// call](https://pubs.opengroup.org/onlinepubs/9799919799/functions/faccessat.html)
-    /// called with the `AT_EACCESS` flag. Symbolic links are followed. The
-    /// method returns `Ok(())` if the permission is granted, and
-    /// `Err(Errno::EACCES)` if it is denied. Other errors such as
-    /// `Errno::ENOENT` are returned if the file cannot be accessed for other
-    /// reasons.
-    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()>;
+    /// call](https://pubs.opengroup.org/onlinepubs/9799919799/functions/faccessat.html).
+    /// A relative `path` is resolved from the directory `dir_fd`, which may be
+    /// [`AT_FDCWD`] to use the current working directory. Symbolic links are
+    /// followed.
+    ///
+    /// By default, the permissions are checked with the real user and group
+    /// IDs of the process. With [`AccessFlag::EffectiveIds`] in `flags`, the
+    /// effective user ID, the effective group ID, and the supplementary group
+    /// IDs are used instead, as specified in [POSIX XBD 4.7 File Access
+    /// Permissions](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_07).
+    ///
+    /// The method returns `Ok(())` if all the permissions in `mode` are
+    /// granted, and `Err(Errno::EACCES)` if any of them is denied. Other errors
+    /// such as `Errno::ENOENT` are returned if the file cannot be accessed for
+    /// other reasons. If `mode` is empty, the method only checks whether the
+    /// file exists.
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()>;
 }
 
-/// Delegates the `Eaccess` trait to the contained instance of `S`
-impl<S: Eaccess> Eaccess for Rc<S> {
+/// Delegates the `Access` trait to the contained instance of `S`
+impl<S: Access> Access for Rc<S> {
     #[inline]
-    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()> {
-        (self as &S).eaccess(path, mode)
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()> {
+        (self as &S).faccessat(dir_fd, path, mode, flags)
     }
 }
 

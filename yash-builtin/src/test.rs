@@ -37,7 +37,7 @@ use yash_env::semantics::{ExitStatus, Field};
 use yash_env::source::Location;
 use yash_env::source::pretty::{Footnote, FootnoteType, Report, ReportType, Snippet};
 use yash_env::system::concurrency::WriteAll;
-use yash_env::system::{Eaccess, Fstat, GetUid, Isatty, RegexMatch};
+use yash_env::system::{Access, Fstat, GetUid, Isatty, RegexMatch};
 use yash_env::test_op::{self, BinaryOperator, RegexOperatorError};
 
 mod syntax;
@@ -188,7 +188,7 @@ fn parse_integer(field: &Field) -> std::result::Result<i64, Error> {
 /// determines the result.
 pub fn evaluate<S>(env: &Env<S>, expression: &Expression) -> std::result::Result<bool, Error>
 where
-    S: Eaccess + Fstat + GetUid + Isatty + RegexMatch,
+    S: Access + Fstat + GetUid + Isatty + RegexMatch,
 {
     match expression {
         Expression::False => Ok(false),
@@ -234,7 +234,7 @@ where
 /// Parses and evaluates the arguments.
 fn parse_and_evaluate<S>(env: &Env<S>, args: &[Field]) -> std::result::Result<bool, Error>
 where
-    S: Eaccess + Fstat + GetUid + Isatty + RegexMatch,
+    S: Access + Fstat + GetUid + Isatty + RegexMatch,
 {
     let parsed = parse(args)?;
     if env.options.get(Portable) == On
@@ -262,7 +262,7 @@ where
 /// This is the main entry point for the `test` built-in.
 pub async fn main<S>(env: &mut Env<S>, args: Vec<Field>) -> Result
 where
-    S: Eaccess + Fstat + GetUid + Isatty + RegexMatch + WriteAll,
+    S: Access + Fstat + GetUid + Isatty + RegexMatch + WriteAll,
 {
     let result = parse_and_evaluate(env, &args);
     finish(env, result).await
@@ -275,7 +275,7 @@ where
 /// expression.
 pub async fn main_bracket<S>(env: &mut Env<S>, mut args: Vec<Field>) -> Result
 where
-    S: Eaccess + Fstat + GetUid + Isatty + RegexMatch + WriteAll,
+    S: Access + Fstat + GetUid + Isatty + RegexMatch + WriteAll,
 {
     if args.pop_if(|arg| arg.value == "]").is_none() {
         return report_simple_error(env, "missing `]` at the end of the expression").await;

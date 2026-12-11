@@ -73,6 +73,8 @@ pub use self::process::*;
 pub use self::signal::*;
 use self::sigset::Sigset;
 use super::AT_FDCWD;
+use super::Access;
+use super::AccessFlag;
 use super::AccessMode;
 use super::CaughtSignals;
 use super::Chdir;
@@ -82,7 +84,6 @@ use super::CpuTimes;
 use super::Dir;
 use super::Disposition;
 use super::Dup;
-use super::Eaccess;
 use super::Errno;
 use super::Exec;
 use super::Exit;
@@ -545,28 +546,43 @@ impl IsExecutableFile for VirtualSystem {
 }
 
 /// This implementation determines the class of the current process (owner,
-/// group, or other) by comparing the effective user and group IDs with the
+/// group, or other) by comparing the user and group IDs of the process with the
 /// owner and group of the file, and checks the permission bits of the class.
-/// Supplementary group IDs and privileges such as those of the superuser are
-/// not considered.
-impl Eaccess for VirtualSystem {
-    fn eaccess(&self, path: &CStr, mode: AccessMode) -> Result<()> {
+/// The real IDs are used by default, and the effective IDs are used if
+/// [`AccessFlag::EffectiveIds`] is specified. Supplementary group IDs and
+/// privileges such as those of the superuser are currently not considered.
+impl Access for VirtualSystem {
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()> {
         let path = Path::new(UnixStr::from_bytes(path.to_bytes()));
-        let inode = self.resolve_existing_file(AT_FDCWD, path, /* follow symlinks */ true)?;
+        let inode = self.resolve_existing_file(dir_fd, path, /* follow symlinks */ true)?;
         let inode = inode.borrow();
         let process = self.current_process();
-        let (read, write, execute) = if inode.owner == process.euid() {
+        let (uid, gid) = if flags.contains(AccessFlag::EffectiveIds) {
+            (process.euid(), process.egid())
+        } else {
+            (process.uid(), process.gid())
+        };
+        let (read, write, execute) = if inode.owner == uid {
             (Mode::USER_READ, Mode::USER_WRITE, Mode::USER_EXEC)
-        } else if inode.group == process.egid() {
+        } else if inode.group == gid {
             (Mode::GROUP_READ, Mode::GROUP_WRITE, Mode::GROUP_EXEC)
         } else {
             (Mode::OTHER_READ, Mode::OTHER_WRITE, Mode::OTHER_EXEC)
         };
-        let required = match mode {
-            AccessMode::Read => read,
-            AccessMode::Write => write,
-            AccessMode::Execute => execute,
-        };
+        let required = mode
+            .iter()
+            .map(|mode| match mode {
+                AccessMode::Read => read,
+                AccessMode::Write => write,
+                AccessMode::Execute => execute,
+            })
+            .fold(Mode::empty(), |acc, bits| acc | bits);
         if inode.permissions.contains(required) {
             Ok(())
         } else {
@@ -1857,9 +1873,14 @@ mod tests {
     }
 
     #[test]
-    fn eaccess_fails_for_non_existent_file() {
+    fn faccessat_fails_for_non_existent_file() {
         let system = VirtualSystem::new();
-        let result = system.eaccess(c"/no/such/file", AccessMode::Read);
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/no/such/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
         assert_eq!(result, Err(Errno::ENOENT));
     }
 
@@ -1878,7 +1899,7 @@ mod tests {
     }
 
     #[test]
-    fn eaccess_checks_user_bits_for_owner() {
+    fn faccessat_checks_user_bits_for_owner() {
         let system = VirtualSystem::new();
         system.current_process_mut().set_euid(Uid(10));
         save_file_with_owner(
@@ -1888,13 +1909,26 @@ mod tests {
             Mode::USER_READ | Mode::GROUP_WRITE,
         );
 
-        assert_eq!(system.eaccess(c"/file", AccessMode::Read), Ok(()));
-        let result = system.eaccess(c"/file", AccessMode::Write);
+        assert_eq!(
+            system.faccessat(
+                AT_FDCWD,
+                c"/file",
+                AccessMode::Read.into(),
+                AccessFlag::EffectiveIds.into()
+            ),
+            Ok(())
+        );
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Write.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
         assert_eq!(result, Err(Errno::EACCES));
     }
 
     #[test]
-    fn eaccess_checks_group_bits_for_group_member() {
+    fn faccessat_checks_group_bits_for_group_member() {
         let system = VirtualSystem::new();
         system.current_process_mut().set_egid(Gid(20));
         save_file_with_owner(
@@ -1904,23 +1938,49 @@ mod tests {
             Mode::USER_READ | Mode::GROUP_WRITE,
         );
 
-        assert_eq!(system.eaccess(c"/file", AccessMode::Write), Ok(()));
-        let result = system.eaccess(c"/file", AccessMode::Read);
+        assert_eq!(
+            system.faccessat(
+                AT_FDCWD,
+                c"/file",
+                AccessMode::Write.into(),
+                AccessFlag::EffectiveIds.into()
+            ),
+            Ok(())
+        );
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
         assert_eq!(result, Err(Errno::EACCES));
     }
 
     #[test]
-    fn eaccess_checks_other_bits_for_others() {
+    fn faccessat_checks_other_bits_for_others() {
         let system = VirtualSystem::new();
         save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_ALL | Mode::OTHER_EXEC);
 
-        assert_eq!(system.eaccess(c"/file", AccessMode::Execute), Ok(()));
-        let result = system.eaccess(c"/file", AccessMode::Read);
+        assert_eq!(
+            system.faccessat(
+                AT_FDCWD,
+                c"/file",
+                AccessMode::Execute.into(),
+                AccessFlag::EffectiveIds.into()
+            ),
+            Ok(())
+        );
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
         assert_eq!(result, Err(Errno::EACCES));
     }
 
     #[test]
-    fn eaccess_uses_effective_ids() {
+    fn faccessat_uses_effective_ids() {
         let system = VirtualSystem::new();
         let mut process = system.current_process_mut();
         process.set_uid(Uid(10));
@@ -1928,8 +1988,61 @@ mod tests {
         drop(process);
         save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_READ);
 
-        let result = system.eaccess(c"/file", AccessMode::Read);
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
         assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_uses_real_ids_without_flag() {
+        let system = VirtualSystem::new();
+        let mut process = system.current_process_mut();
+        process.set_uid(Uid(10));
+        process.set_euid(Uid(11));
+        drop(process);
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_READ);
+
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            EnumSet::empty(),
+        );
+        assert_eq!(result, Ok(()));
+    }
+
+    #[test]
+    fn faccessat_checks_all_modes() {
+        let system = VirtualSystem::new();
+        system.current_process_mut().set_euid(Uid(10));
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_READ | Mode::USER_EXEC);
+        let flags = AccessFlag::EffectiveIds.into();
+
+        let mode = AccessMode::Read | AccessMode::Execute;
+        assert_eq!(system.faccessat(AT_FDCWD, c"/file", mode, flags), Ok(()));
+        let mode = AccessMode::Read | AccessMode::Write;
+        let result = system.faccessat(AT_FDCWD, c"/file", mode, flags);
+        assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_with_empty_mode_checks_existence() {
+        let system = VirtualSystem::new();
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::empty());
+
+        let result = system.faccessat(AT_FDCWD, c"/file", EnumSet::empty(), EnumSet::empty());
+        assert_eq!(result, Ok(()));
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/no/such/file",
+            EnumSet::empty(),
+            EnumSet::empty(),
+        );
+        assert_eq!(result, Err(Errno::ENOENT));
     }
 
     #[test]

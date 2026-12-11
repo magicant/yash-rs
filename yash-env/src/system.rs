@@ -20,6 +20,8 @@
 //! underlying system, such as file system operations, process management,
 //! signal handling, and resource limit management:
 //!
+//! - [`Access`]: Declares the `faccessat` method for checking file access
+//!   permissions.
 //! - [`CaughtSignals`]: Declares the `caught_signals` method for retrieving
 //!   caught signals.
 //! - [`Chdir`]: Declares the `chdir` method for changing the current
@@ -28,8 +30,6 @@
 //! - [`Close`]: Declares the `close` method for closing file descriptors.
 //! - [`Dup`]: Declares the `dup` and `dup2` methods for duplicating file
 //!   descriptors.
-//! - [`Eaccess`]: Declares the `eaccess` method for checking file access
-//!   permissions with the effective user and group IDs.
 //! - [`Exec`]: Declares the `execve` method for executing new programs.
 //! - [`Exit`]: Declares the `exit` method for terminating the current
 //!   process.
@@ -124,8 +124,8 @@ pub use self::errno::Errno;
 pub use self::errno::RawErrno;
 pub use self::errno::Result;
 pub use self::file_system::{
-    AT_FDCWD, AccessMode, Chdir, Dir, DirEntry, Eaccess, FileType, Fstat, GetCwd, IsExecutableFile,
-    Mode, OfdAccess, Open, OpenFlag, RawMode, Seek, Stat, Umask,
+    AT_FDCWD, Access, AccessFlag, AccessMode, Chdir, Dir, DirEntry, FileType, Fstat, GetCwd,
+    IsExecutableFile, Mode, OfdAccess, Open, OpenFlag, RawMode, Seek, Stat, Umask,
 };
 #[allow(deprecated, reason = "for backward compatible API")]
 pub use self::future::FlexFuture;

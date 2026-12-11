@@ -30,7 +30,7 @@ use yash_env::prompt::GetPrompt;
 use yash_env::semantics::command::RunFunction;
 use yash_env::system::resource::GetRlimit;
 use yash_env::system::{
-    Chdir, Eaccess, GetCwd, GetUid, Isatty, RegexMatch, Sysconf, TcGetPgrp, Times, Umask, Write,
+    Access, Chdir, GetCwd, GetUid, Isatty, RegexMatch, Sysconf, TcGetPgrp, Times, Umask, Write,
 };
 use yash_env::trap::RunSignalTrapIfCaught;
 use yash_prompt::ExpandText;
@@ -73,7 +73,7 @@ pub async fn configure_environment<S>(env: &mut Env<S>, run: Run) -> Work
 where
     S: Chdir
         + Clone
-        + Eaccess
+        + Access
         + GetCwd
         + GetRlimit
         + GetUid

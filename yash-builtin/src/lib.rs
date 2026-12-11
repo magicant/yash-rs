@@ -113,7 +113,7 @@ use yash_env::subshell::BlockSignals;
 use yash_env::system::concurrency::{WaitForSignals, WriteAll};
 use yash_env::system::resource::{GetRlimit, SetRlimit};
 use yash_env::system::{
-    Chdir, Clock, Close, Dup, Eaccess, Exec, Exit, Fcntl, Fork, Fstat, GetCwd, GetPid, GetPw,
+    Access, Chdir, Clock, Close, Dup, Exec, Exit, Fcntl, Fork, Fstat, GetCwd, GetPid, GetPw,
     GetUid, IsExecutableFile, Isatty, Open, Pipe, Read, RegexMatch, Seek, SendSignal, SetPgid,
     ShellPath, Sysconf, TcGetPgrp, TcSetPgrp, Times, Umask, Wait, Write,
 };
@@ -134,7 +134,7 @@ where
         + Clone
         + Close
         + Dup
-        + Eaccess
+        + Access
         + Exec
         + Exit
         + Fcntl

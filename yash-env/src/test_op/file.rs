@@ -16,7 +16,7 @@
 
 //! Operators that examine files
 
-use crate::system::{AT_FDCWD, AccessMode, Eaccess, Fstat, GetUid, Mode, Stat as _};
+use crate::system::{AT_FDCWD, Access, AccessFlag, AccessMode, Fstat, GetUid, Mode, Stat as _};
 use std::ffi::CString;
 
 /// Unary operator that examines a file
@@ -74,7 +74,7 @@ impl FileUnaryOperator {
     #[must_use]
     pub fn eval<S>(self, system: &S, path: &str) -> bool
     where
-        S: Eaccess + Fstat + GetUid,
+        S: Access + Fstat + GetUid,
     {
         let Ok(path) = CString::new(path) else {
             return false;
@@ -88,7 +88,10 @@ impl FileUnaryOperator {
             _ => None,
         };
         if let Some(mode) = access_mode {
-            return system.eaccess(&path, mode).is_ok();
+            let flags = AccessFlag::EffectiveIds.into();
+            return system
+                .faccessat(AT_FDCWD, &path, mode.into(), flags)
+                .is_ok();
         }
 
         let follow_symlinks = self != Symlink;
@@ -168,10 +171,12 @@ impl FileBinaryOperator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::io::Fd;
     use crate::path::PathBuf;
     use crate::system::r#virtual::{FileBody, Inode, Stat, VirtualSystem};
     use crate::system::{Errno, FileType, Gid, Result, Timespec, Uid};
     use FileUnaryOperator::*;
+    use enumset::EnumSet;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -379,8 +384,14 @@ mod tests {
         }
     }
 
-    impl Eaccess for SingleTypeSystem {
-        fn eaccess(&self, _: &std::ffi::CStr, _: AccessMode) -> Result<()> {
+    impl Access for SingleTypeSystem {
+        fn faccessat(
+            &self,
+            _: Fd,
+            _: &std::ffi::CStr,
+            _: EnumSet<AccessMode>,
+            _: EnumSet<AccessFlag>,
+        ) -> Result<()> {
             Ok(())
         }
     }
