@@ -593,12 +593,6 @@ fn startup_ex() {
 }
 
 #[test]
-fn tilde_expansion() {
-    run("tilde-p.sh")
-}
-
-// This test case also covers the behavior of the trap execution.
-#[test]
 fn test_builtin() {
     run("test-p.sh")
 }
@@ -608,6 +602,12 @@ fn test_builtin_ex() {
     run("test-y.sh")
 }
 
+#[test]
+fn tilde_expansion() {
+    run("tilde-p.sh")
+}
+
+// This test case also covers the behavior of the trap execution.
 #[test]
 fn times_builtin_ex() {
     run("times-y.sh")
