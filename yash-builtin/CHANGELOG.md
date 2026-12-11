@@ -25,7 +25,7 @@ A _private dependency_ is used internally and not visible to downstream users.
 ### Changed
 
 - The `iter` function now includes the `test` and `[` built-ins, and it now
-  requires the system type to implement `Access` and `RegexMatch`.
+  requires the system type to implement `Access` and `regex::Match`.
 - Public dependency versions:
     - yash-env 0.17.2 → 0.18.0
     - yash-semantics (optional) 0.21.0 → 0.22.0

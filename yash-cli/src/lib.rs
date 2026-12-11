@@ -37,10 +37,11 @@ use yash_env::RealSystem;
 use yash_env::option::{Interactive, On, Portable};
 use yash_env::semantics::{Divert, ExitStatus, exit_or_raise};
 use yash_env::system::concurrency::WriteAll;
+use yash_env::system::regex;
 use yash_env::system::resource::GetRlimit;
 use yash_env::system::{
-    Access, Chdir, Concurrent, Disposition, Errno, GetCwd, GetUid, Isatty, RegexMatch,
-    Sigaction as _, Signals as _, Sysconf, TcGetPgrp, Times, Umask, Write,
+    Access, Chdir, Concurrent, Disposition, Errno, GetCwd, GetUid, Isatty, Sigaction as _,
+    Signals as _, Sysconf, TcGetPgrp, Times, Umask, Write,
 };
 use yash_semantics::trap::run_exit_trap;
 use yash_semantics::{Runtime, interactive_read_eval_loop, read_eval_loop};
@@ -101,7 +102,7 @@ where
         + GetCwd
         + GetRlimit
         + GetUid
-        + RegexMatch
+        + regex::Match
         + Runtime
         + Sysconf
         + TcGetPgrp

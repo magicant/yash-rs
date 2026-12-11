@@ -15,6 +15,9 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 //! Items about regular expressions
+//!
+//! The [`Match`] trait declares the `regex_match` method for matching strings
+//! against regular expressions.
 
 use std::ffi::CStr;
 use std::rc::Rc;
@@ -28,17 +31,17 @@ use thiserror::Error;
 /// of the underlying system.
 #[derive(Clone, Debug, Eq, Error, Hash, PartialEq)]
 #[error("{message}")]
-pub struct RegexError {
+pub struct Error {
     /// Error message describing the error
     pub message: String,
 }
 
-/// Error that may occur in [`RegexMatch::regex_match`]
+/// Error that may occur in [`Match::regex_match`]
 #[derive(Clone, Debug, Eq, Error, Hash, PartialEq)]
-pub enum RegexMatchError {
+pub enum MatchError {
     /// The regular expression library reported an error.
     #[error(transparent)]
-    Failed(#[from] RegexError),
+    Failed(#[from] Error),
 
     /// The system does not support regular expressions.
     #[error("regular expressions are not supported on this system")]
@@ -46,7 +49,7 @@ pub enum RegexMatchError {
 }
 
 /// Trait for matching strings against regular expressions
-pub trait RegexMatch {
+pub trait Match {
     /// Tests whether the string matches the regular expression.
     ///
     /// The regular expression is interpreted as a POSIX extended regular
@@ -54,13 +57,13 @@ pub trait RegexMatch {
     /// function](https://pubs.opengroup.org/onlinepubs/9799919799/functions/regexec.html),
     /// the match is not anchored: the method returns `Ok(true)` if any part of
     /// the string matches the regular expression.
-    fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, RegexMatchError>;
+    fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, MatchError>;
 }
 
-/// Delegates the `RegexMatch` trait to the contained instance of `S`
-impl<S: RegexMatch> RegexMatch for Rc<S> {
+/// Delegates the `Match` trait to the contained instance of `S`
+impl<S: Match> Match for Rc<S> {
     #[inline]
-    fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, RegexMatchError> {
+    fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, MatchError> {
         (self as &S).regex_match(regex, string)
     }
 }

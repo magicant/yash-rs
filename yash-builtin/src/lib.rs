@@ -111,11 +111,12 @@ use yash_env::job::{RunBlocking, RunUnblocking};
 use yash_env::stack::{Frame, Stack};
 use yash_env::subshell::BlockSignals;
 use yash_env::system::concurrency::{WaitForSignals, WriteAll};
+use yash_env::system::regex;
 use yash_env::system::resource::{GetRlimit, SetRlimit};
 use yash_env::system::{
     Access, Chdir, Clock, Close, Dup, Exec, Exit, Fcntl, Fork, Fstat, GetCwd, GetPid, GetPw,
-    GetUid, IsExecutableFile, Isatty, Open, Pipe, Read, RegexMatch, Seek, SendSignal, SetPgid,
-    ShellPath, Sysconf, TcGetPgrp, TcSetPgrp, Times, Umask, Wait, Write,
+    GetUid, IsExecutableFile, Isatty, Open, Pipe, Read, Seek, SendSignal, SetPgid, ShellPath,
+    Sysconf, TcGetPgrp, TcSetPgrp, Times, Umask, Wait, Write,
 };
 use yash_env::trap::SignalSystem;
 
@@ -150,7 +151,7 @@ where
         + Open
         + Pipe
         + Read
-        + RegexMatch
+        + regex::Match
         + RunBlocking
         + RunUnblocking
         + Seek

@@ -17,13 +17,13 @@
 //! Trait implementations for `Concurrent<S>` that delegate to the inner system `S`
 
 use super::super::c_string::IntoCStrArray;
+use super::super::regex;
 use super::super::resource::{LimitPair, Resource};
 use super::super::{
     Access, AccessFlag, AccessMode, Chdir, Clock, Close, CpuTimes, Dir, Dup, Exec, Exit, Fcntl,
     FdFlag, Fstat, GetCwd, GetPid, GetPw, GetRlimit, GetUid, Gid, IsExecutableFile, Isatty, Mode,
-    OfdAccess, Open, OpenFlag, Pipe, RegexMatch, RegexMatchError, Result, Seek, SendSignal,
-    SetPgid, SetRlimit, ShellPath, Sigmask, Signals, Sysconf, TcGetPgrp, TcSetPgrp, Times, Uid,
-    Umask, Wait, signal,
+    OfdAccess, Open, OpenFlag, Pipe, Result, Seek, SendSignal, SetPgid, SetRlimit, ShellPath,
+    Sigmask, Signals, Sysconf, TcGetPgrp, TcSetPgrp, Times, Uid, Umask, Wait, signal,
 };
 use super::Concurrent;
 use crate::io::Fd;
@@ -88,16 +88,16 @@ where
     }
 }
 
-impl<S> RegexMatch for Concurrent<S>
+impl<S> regex::Match for Concurrent<S>
 where
-    S: RegexMatch + Sigmask,
+    S: regex::Match + Sigmask,
 {
     #[inline]
     fn regex_match(
         &self,
         regex: &CStr,
         string: &CStr,
-    ) -> std::result::Result<bool, RegexMatchError> {
+    ) -> std::result::Result<bool, regex::MatchError> {
         self.inner.regex_match(regex, string)
     }
 }

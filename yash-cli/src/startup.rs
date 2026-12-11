@@ -28,9 +28,10 @@ use yash_env::parser::IsKeyword;
 use yash_env::parser::IsName;
 use yash_env::prompt::GetPrompt;
 use yash_env::semantics::command::RunFunction;
+use yash_env::system::regex;
 use yash_env::system::resource::GetRlimit;
 use yash_env::system::{
-    Access, Chdir, GetCwd, GetUid, Isatty, RegexMatch, Sysconf, TcGetPgrp, Times, Umask, Write,
+    Access, Chdir, GetCwd, GetUid, Isatty, Sysconf, TcGetPgrp, Times, Umask, Write,
 };
 use yash_env::trap::RunSignalTrapIfCaught;
 use yash_prompt::ExpandText;
@@ -77,7 +78,7 @@ where
         + GetCwd
         + GetRlimit
         + GetUid
-        + RegexMatch
+        + regex::Match
         + Runtime
         + Sysconf
         + TcGetPgrp

@@ -105,8 +105,6 @@ use super::Open;
 use super::OpenFlag;
 use super::Pipe;
 use super::Read;
-use super::RegexMatch;
-use super::RegexMatchError;
 use super::Result;
 use super::Seek;
 use super::Select;
@@ -127,6 +125,7 @@ use super::Umask;
 use super::Wait;
 use super::Write;
 use super::c_string::{AsCStrArray, IntoCStrArray};
+use super::regex;
 use super::resource::INFINITY;
 use super::resource::LimitPair;
 use super::resource::Resource;
@@ -592,16 +591,16 @@ impl Access for VirtualSystem {
 }
 
 /// This implementation delegates to [`SystemState::regex_matcher`].
-impl RegexMatch for VirtualSystem {
+impl regex::Match for VirtualSystem {
     fn regex_match(
         &self,
         regex: &CStr,
         string: &CStr,
-    ) -> std::result::Result<bool, RegexMatchError> {
+    ) -> std::result::Result<bool, regex::MatchError> {
         let matcher = self.state.borrow().regex_matcher.clone();
         match matcher {
             Some(matcher) => matcher.regex_match(regex, string),
-            None => Err(RegexMatchError::Unsupported),
+            None => Err(regex::MatchError::Unsupported),
         }
     }
 }
@@ -1614,10 +1613,10 @@ pub struct SystemState {
     /// Standard path returned by [`VirtualSystem::confstr_path`]
     pub path: UnixString,
 
-    /// Regular expression matcher used by [`VirtualSystem::regex_match`]
+    /// Regular expression matcher used by [`VirtualSystem::regex_match`](regex::Match::regex_match)
     ///
     /// If `regex_matcher` is `None`, `regex_match` fails with
-    /// [`RegexMatchError::Unsupported`].
+    /// [`regex::MatchError::Unsupported`].
     pub regex_matcher: Option<Rc<dyn RegexMatcher>>,
 }
 
@@ -1683,17 +1682,17 @@ pub trait Executor: Debug {
 /// Regular expression matcher for the virtual system
 ///
 /// This trait abstracts the regular expression matching performed by
-/// [`VirtualSystem::regex_match`] so that tests can supply a matcher of their
+/// [`VirtualSystem::regex_match`](regex::Match::regex_match) so that tests can supply a matcher of their
 /// choice in [`SystemState::regex_matcher`].
 pub trait RegexMatcher: Debug {
     /// Tests whether the string matches the regular expression.
     ///
-    /// See [`RegexMatch::regex_match`] for the expected behavior.
+    /// See [`regex::Match::regex_match`] for the expected behavior.
     fn regex_match(
         &self,
         regex: &CStr,
         string: &CStr,
-    ) -> std::result::Result<bool, RegexMatchError>;
+    ) -> std::result::Result<bool, regex::MatchError>;
 }
 
 #[cfg(test)]
@@ -1703,6 +1702,7 @@ mod tests {
     use crate::job::ProcessResult;
     use crate::system::FileType;
     use crate::system::Timespec;
+    use crate::system::regex::Match as _;
     use crate::system::r#virtual::PIPE_SIZE;
     use crate::test_helper::WakeFlag;
     use assert_matches::assert_matches;
@@ -2049,7 +2049,7 @@ mod tests {
     fn regex_match_without_matcher_is_unsupported() {
         let system = VirtualSystem::new();
         let result = system.regex_match(c"a", c"a");
-        assert_eq!(result, Err(RegexMatchError::Unsupported));
+        assert_eq!(result, Err(regex::MatchError::Unsupported));
     }
 
     #[derive(Debug)]
@@ -2060,7 +2060,7 @@ mod tests {
             &self,
             regex: &CStr,
             string: &CStr,
-        ) -> std::result::Result<bool, RegexMatchError> {
+        ) -> std::result::Result<bool, regex::MatchError> {
             Ok(regex == string)
         }
     }

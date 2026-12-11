@@ -14,9 +14,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! Implementation of [`RegexMatch`] for [`RealSystem`]
+//! Implementation of [`regex::Match`](Match) for [`RealSystem`]
 
-use super::super::{RegexMatch, RegexMatchError};
+use super::super::regex::{Match, MatchError};
 use super::RealSystem;
 use std::ffi::CStr;
 
@@ -37,7 +37,7 @@ use std::ffi::CStr;
     )
 ))]
 mod imp {
-    use super::super::super::{RegexError, RegexMatchError};
+    use super::super::super::regex::{Error, MatchError};
     use std::ffi::{CStr, c_int};
     use std::mem::MaybeUninit;
     use std::ptr::null_mut;
@@ -60,13 +60,13 @@ mod imp {
         message.to_string_lossy().into_owned()
     }
 
-    pub fn regex_match(regex: &CStr, string: &CStr) -> Result<bool, RegexMatchError> {
+    pub fn regex_match(regex: &CStr, string: &CStr) -> Result<bool, MatchError> {
         let mut raw = MaybeUninit::<libc::regex_t>::uninit();
         let flags = libc::REG_EXTENDED | libc::REG_NOSUB;
         let code = unsafe { libc::regcomp(raw.as_mut_ptr(), regex.as_ptr(), flags) };
         if code != 0 {
             let message = error_message(code, raw.as_ptr());
-            return Err(RegexError { message }.into());
+            return Err(Error { message }.into());
         }
         let regex = Regex(unsafe { raw.assume_init() });
 
@@ -74,7 +74,7 @@ mod imp {
         match code {
             0 => Ok(true),
             libc::REG_NOMATCH => Ok(false),
-            _ => Err(RegexError {
+            _ => Err(Error {
                 message: error_message(code, &regex.0),
             }
             .into()),
@@ -98,11 +98,11 @@ mod imp {
     )
 )))]
 mod imp {
-    use super::super::super::RegexMatchError;
+    use super::super::super::regex::MatchError;
     use std::ffi::CStr;
 
-    pub fn regex_match(_regex: &CStr, _string: &CStr) -> Result<bool, RegexMatchError> {
-        Err(RegexMatchError::Unsupported)
+    pub fn regex_match(_regex: &CStr, _string: &CStr) -> Result<bool, MatchError> {
+        Err(MatchError::Unsupported)
     }
 }
 
@@ -111,9 +111,9 @@ mod imp {
 /// and `regexec` functions of the C library.
 ///
 /// On platforms where the `libc` crate does not provide these functions, this
-/// implementation always returns `Err(RegexMatchError::Unsupported)`.
-impl RegexMatch for RealSystem {
-    fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, RegexMatchError> {
+/// implementation always returns `Err(MatchError::Unsupported)`.
+impl Match for RealSystem {
+    fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, MatchError> {
         imp::regex_match(regex, string)
     }
 }
@@ -121,7 +121,7 @@ impl RegexMatch for RealSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system::RegexError;
+    use crate::system::regex::Error;
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -142,7 +142,7 @@ mod tests {
     fn invalid_regex() {
         let system = unsafe { RealSystem::new() };
         let result = system.regex_match(c"a(", c"a(");
-        assert_matches::assert_matches!(result, Err(RegexMatchError::Failed(RegexError { message })) => {
+        assert_matches::assert_matches!(result, Err(MatchError::Failed(Error { message })) => {
             assert!(!message.is_empty());
         });
     }

@@ -52,7 +52,8 @@ pub use self::version::compare_versions;
 use crate::Env;
 use crate::io::Fd;
 use crate::option::{OptionSet, canonicalize, parse_long};
-use crate::system::{Access, Fstat, GetUid, Isatty, RegexError, RegexMatch, RegexMatchError};
+use crate::system::regex;
+use crate::system::{Access, Fstat, GetUid, Isatty};
 use crate::variable::VariableSet;
 use std::cmp::Ordering;
 use std::ffi::CString;
@@ -371,17 +372,17 @@ pub enum RegexOperatorError {
     NullCharacter,
     /// The regular expression library reported an error.
     #[error(transparent)]
-    Failed(#[from] RegexError),
+    Failed(#[from] regex::Error),
     /// The system does not support regular expressions.
     #[error("regular expressions are not supported on this system")]
     Unsupported,
 }
 
-impl From<RegexMatchError> for RegexOperatorError {
-    fn from(error: RegexMatchError) -> Self {
+impl From<regex::MatchError> for RegexOperatorError {
+    fn from(error: regex::MatchError) -> Self {
         match error {
-            RegexMatchError::Failed(error) => Self::Failed(error),
-            RegexMatchError::Unsupported => Self::Unsupported,
+            regex::MatchError::Failed(error) => Self::Failed(error),
+            regex::MatchError::Unsupported => Self::Unsupported,
         }
     }
 }
@@ -391,7 +392,7 @@ impl From<RegexMatchError> for RegexOperatorError {
 /// Returns whether the string matches the regular expression, which is
 /// interpreted as a POSIX extended regular expression. The match is not
 /// anchored.
-pub fn regex_match<S: RegexMatch>(
+pub fn regex_match<S: regex::Match>(
     system: &S,
     string: &str,
     regex: &str,
@@ -447,7 +448,7 @@ pub fn evaluate_binary<S>(
     rhs: &str,
 ) -> Result<bool, Error>
 where
-    S: Fstat + RegexMatch,
+    S: Fstat + regex::Match,
 {
     Ok(match operator {
         BinaryOperator::File(operator) => operator.eval(&env.system, lhs, rhs),
@@ -695,9 +696,9 @@ mod tests {
     struct EqualityMatcher;
 
     impl RegexMatcher for EqualityMatcher {
-        fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, RegexMatchError> {
+        fn regex_match(&self, regex: &CStr, string: &CStr) -> Result<bool, regex::MatchError> {
             if regex.is_empty() {
-                Err(RegexError {
+                Err(regex::Error {
                     message: "empty regex".to_string(),
                 }
                 .into())
@@ -723,7 +724,7 @@ mod tests {
     #[test]
     fn regex_match_returns_error_from_system() {
         let system = system_with_equality_matcher();
-        let error = RegexError {
+        let error = regex::Error {
             message: "empty regex".to_string(),
         };
         assert_eq!(

@@ -54,8 +54,6 @@
 //! - [`Open`]: Declares the `open` and other methods for opening files.
 //! - [`Pipe`]: Declares the `pipe` method for creating pipes.
 //! - [`Read`]: Declares the `read` method for reading from file descriptors.
-//! - [`RegexMatch`]: Declares the `regex_match` method for matching strings
-//!   against regular expressions.
 //! - [`Seek`]: Declares the `lseek` method for seeking within file
 //!   descriptors.
 //! - [`Select`]: Declares the `select` method for waiting on multiple file
@@ -79,6 +77,8 @@
 //! - [`Wait`]: Declares the `wait` method for waiting for child processes.
 //! - [`Write`]: Declares the `write` method for writing to file
 //!   descriptors.
+//! - [`regex::Match`]: Declares the `regex_match` method for matching strings
+//!   against regular expressions.
 //! - [`resource::GetRlimit`]: Declares the `getrlimit` method for
 //!   retrieving resource limits.
 //! - [`resource::SetRlimit`]: Declares the `setrlimit` method for
@@ -109,7 +109,7 @@ mod io;
 mod process;
 #[cfg(unix)]
 pub mod real;
-mod regex;
+pub mod regex;
 pub mod resource;
 mod select;
 mod signal;
@@ -133,7 +133,6 @@ pub use self::io::{Close, Dup, Fcntl, FdFlag, Pipe, Read, Write};
 pub use self::process::{Exec, Exit, Fork, GetPid, SetPgid, Wait};
 #[cfg(all(doc, unix))]
 use self::real::RealSystem;
-pub use self::regex::{RegexError, RegexMatch, RegexMatchError};
 use self::resource::{GetRlimit, SetRlimit};
 pub use self::select::{FdSet, Select};
 pub use self::signal::{
