@@ -17,12 +17,13 @@
 //! Trait implementations for `Concurrent<S>` that delegate to the inner system `S`
 
 use super::super::c_string::IntoCStrArray;
+use super::super::regex;
 use super::super::resource::{LimitPair, Resource};
 use super::super::{
-    Chdir, Clock, Close, CpuTimes, Dir, Dup, Exec, Exit, Fcntl, FdFlag, Fstat, GetCwd, GetPid,
-    GetPw, GetRlimit, GetUid, Gid, IsExecutableFile, Isatty, Mode, OfdAccess, Open, OpenFlag, Pipe,
-    Result, Seek, SendSignal, SetPgid, SetRlimit, ShellPath, Sigmask, Signals, Sysconf, TcGetPgrp,
-    TcSetPgrp, Times, Uid, Umask, Wait, signal,
+    Access, AccessFlag, AccessMode, Chdir, Clock, Close, CpuTimes, Dir, Dup, Exec, Exit, Fcntl,
+    FdFlag, Fstat, GetCwd, GetPid, GetPw, GetRlimit, GetUid, Gid, IsExecutableFile, Isatty, Mode,
+    OfdAccess, Open, OpenFlag, Pipe, Result, Seek, SendSignal, SetPgid, SetRlimit, ShellPath,
+    Sigmask, Signals, Sysconf, TcGetPgrp, TcSetPgrp, Times, Uid, Umask, Wait, signal,
 };
 use super::Concurrent;
 use crate::io::Fd;
@@ -68,6 +69,36 @@ where
     #[inline]
     fn is_executable_file(&self, path: &CStr) -> bool {
         self.inner.is_executable_file(path)
+    }
+}
+
+impl<S> Access for Concurrent<S>
+where
+    S: Access + Sigmask,
+{
+    #[inline]
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()> {
+        self.inner.faccessat(dir_fd, path, mode, flags)
+    }
+}
+
+impl<S> regex::Match for Concurrent<S>
+where
+    S: regex::Match + Sigmask,
+{
+    #[inline]
+    fn regex_match(
+        &self,
+        regex: &CStr,
+        string: &CStr,
+    ) -> std::result::Result<bool, regex::MatchError> {
+        self.inner.regex_match(regex, string)
     }
 }
 

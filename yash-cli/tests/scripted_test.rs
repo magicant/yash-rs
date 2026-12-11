@@ -593,6 +593,16 @@ fn startup_ex() {
 }
 
 #[test]
+fn test_builtin() {
+    run("test-p.sh")
+}
+
+#[test]
+fn test_builtin_ex() {
+    run("test-y.sh")
+}
+
+#[test]
 fn tilde_expansion() {
     run("tilde-p.sh")
 }

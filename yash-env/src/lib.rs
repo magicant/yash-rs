@@ -709,6 +709,7 @@ pub mod source;
 pub mod stack;
 pub mod subshell;
 pub mod system;
+pub mod test_op;
 pub mod trap;
 pub mod variable;
 pub mod waker;

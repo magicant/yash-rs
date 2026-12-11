@@ -13,6 +13,49 @@ Terminology: A _public dependency_ is one that’s exposed through this crate’
 public API (e.g., re-exported types).
 A _private dependency_ is used internally and not visible to downstream users.
 
+## [0.18.0] - Unreleased
+
+### Added
+
+- `system::Timespec` represents a point in time as seconds and nanoseconds since
+  the Unix epoch. Its value is always normalized, so comparing two values gives
+  the chronological order.
+- `system::Stat::atime` and `system::Stat::mtime` return the time of last access
+  and the time of last data modification of a file.
+- `system::r#virtual::Inode` now has the `owner`, `group`, `atime`, and `mtime`
+  fields, which `Inode::stat` reports in the returned `Stat`. Tests can set the
+  owner and timestamps of a virtual file through them.
+- `system::r#virtual::Stat` now has the `atime` and `mtime` fields.
+- `system::Access` declares the `faccessat` method, which checks file access
+  permissions. `system::AccessMode` and `system::AccessFlag` are its arguments.
+- The `system::regex` module. Its `Match` trait matches a string against a
+  POSIX extended regular expression, and `MatchError` and `Error` describe its
+  errors. `RealSystem` implements the trait with the `regcomp` and `regexec`
+  functions of the C library where the `libc` crate provides them, and reports
+  that regular expressions are unsupported elsewhere. `Concurrent` and `Rc`
+  delegate the trait to the inner system.
+- The `test_op` module defines the operators of the primary expressions of
+  the `test` built-in and the `[[ ... ]]` compound command. `UnaryOperator`
+  and `ParsedBinaryOperator` parse an operator from its spelling, and each kind
+  of operator has its own evaluation function, such as
+  `FileUnaryOperator::eval` and `compare_versions`. `evaluate_unary` and
+  `evaluate_binary` dispatch an operator to the function for its kind.
+- `VirtualSystem` implements `regex::Match` by calling the matcher in the new
+  `SystemState::regex_matcher` field, which tests can set to any implementor
+  of the new `system::r#virtual::RegexMatcher` trait.
+
+### Changed
+
+- The `system::Stat` trait now requires the `atime` and `mtime` methods.
+- `system::r#virtual::Inode::default` now returns a file owned by user ID 1 and
+  group ID 1, the default IDs of a virtual process.
+- `VirtualSystem::open` now makes a new file owned by the effective user and
+  group IDs of the current process.
+- On Redox, `RealSystem::is_executable_file` now checks the permission with the
+  effective IDs rather than the real IDs.
+- Private dependency versions:
+    - libc 0.2.171 → 0.2.187
+
 ## [0.17.3] - 2026-11-22
 
 ### Changed
@@ -1532,6 +1575,7 @@ This version has been yanked due to an issue that prevents the crate from buildi
 
 - Initial implementation of the `yash-env` crate
 
+[0.18.0]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.18.0
 [0.17.3]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.17.3
 [0.17.2]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.17.2
 [0.17.1]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.17.1

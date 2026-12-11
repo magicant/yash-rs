@@ -73,6 +73,9 @@ pub use self::process::*;
 pub use self::signal::*;
 use self::sigset::Sigset;
 use super::AT_FDCWD;
+use super::Access;
+use super::AccessFlag;
+use super::AccessMode;
 use super::CaughtSignals;
 use super::Chdir;
 use super::Clock;
@@ -122,6 +125,7 @@ use super::Umask;
 use super::Wait;
 use super::Write;
 use super::c_string::{AsCStrArray, IntoCStrArray};
+use super::regex;
 use super::resource::INFINITY;
 use super::resource::LimitPair;
 use super::resource::Resource;
@@ -228,6 +232,7 @@ impl VirtualSystem {
                         files: Default::default(),
                     },
                     permissions: Mode::ALL_9,
+                    ..Default::default()
                 })),
             )
             .unwrap();
@@ -408,7 +413,9 @@ impl VirtualSystem {
         mode: Mode,
     ) -> Result<(Rc<RefCell<Inode>>, bool, bool)> {
         let path = self.resolve_relative_path(Path::new(UnixStr::from_bytes(path.to_bytes())));
-        let umask = self.current_process().umask;
+        let process = self.current_process();
+        let (umask, euid, egid) = (process.umask, process.euid(), process.egid());
+        drop(process);
 
         let mut state = self.state.borrow_mut();
         let file = match state.file_system.get(&path) {
@@ -431,6 +438,8 @@ impl VirtualSystem {
             Err(Errno::ENOENT) if flags.contains(OpenFlag::Create) => {
                 let mut inode = Inode::new([]);
                 inode.permissions = mode.difference(umask);
+                inode.owner = euid;
+                inode.group = egid;
                 let inode = Rc::new(RefCell::new(inode));
                 state.file_system.save(&path, Rc::clone(&inode))?;
                 inode
@@ -539,6 +548,67 @@ impl IsExecutableFile for VirtualSystem {
     }
 }
 
+/// This implementation determines the class of the current process (owner,
+/// group, or other) by comparing the user and group IDs of the process with the
+/// owner and group of the file, and checks the permission bits of the class.
+/// The real IDs are used by default, and the effective IDs are used if
+/// [`AccessFlag::EffectiveIds`] is specified. Supplementary group IDs and
+/// privileges such as those of the superuser are currently not considered.
+impl Access for VirtualSystem {
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()> {
+        let path = Path::new(UnixStr::from_bytes(path.to_bytes()));
+        let inode = self.resolve_existing_file(dir_fd, path, /* follow symlinks */ true)?;
+        let inode = inode.borrow();
+        let process = self.current_process();
+        let (uid, gid) = if flags.contains(AccessFlag::EffectiveIds) {
+            (process.euid(), process.egid())
+        } else {
+            (process.uid(), process.gid())
+        };
+        let (read, write, execute) = if inode.owner == uid {
+            (Mode::USER_READ, Mode::USER_WRITE, Mode::USER_EXEC)
+        } else if inode.group == gid {
+            (Mode::GROUP_READ, Mode::GROUP_WRITE, Mode::GROUP_EXEC)
+        } else {
+            (Mode::OTHER_READ, Mode::OTHER_WRITE, Mode::OTHER_EXEC)
+        };
+        let required = mode
+            .iter()
+            .map(|mode| match mode {
+                AccessMode::Read => read,
+                AccessMode::Write => write,
+                AccessMode::Execute => execute,
+            })
+            .fold(Mode::empty(), |acc, bits| acc | bits);
+        if inode.permissions.contains(required) {
+            Ok(())
+        } else {
+            Err(Errno::EACCES)
+        }
+    }
+}
+
+/// This implementation delegates to [`SystemState::regex_matcher`].
+impl regex::Match for VirtualSystem {
+    fn regex_match(
+        &self,
+        regex: &CStr,
+        string: &CStr,
+    ) -> std::result::Result<bool, regex::MatchError> {
+        let matcher = self.state.borrow().regex_matcher.clone();
+        match matcher {
+            Some(matcher) => matcher.regex_match(regex, string),
+            None => Err(regex::MatchError::Unsupported),
+        }
+    }
+}
+
 impl Pipe for VirtualSystem {
     fn pipe(&self) -> Result<(Fd, Fd)> {
         let file = Rc::new(RefCell::new(Inode {
@@ -551,6 +621,7 @@ impl Pipe for VirtualSystem {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let reader = OpenFileDescription::new(
             Rc::clone(&file),
@@ -1545,6 +1616,12 @@ pub struct SystemState {
 
     /// Standard path returned by [`VirtualSystem::confstr_path`]
     pub path: UnixString,
+
+    /// Regular expression matcher used by [`VirtualSystem::regex_match`](regex::Match::regex_match)
+    ///
+    /// If `regex_matcher` is `None`, `regex_match` fails with
+    /// [`regex::MatchError::Unsupported`].
+    pub regex_matcher: Option<Rc<dyn RegexMatcher>>,
 }
 
 impl SystemState {
@@ -1606,12 +1683,30 @@ pub trait Executor: Debug {
     ) -> std::result::Result<(), Box<dyn std::error::Error>>;
 }
 
+/// Regular expression matcher for the virtual system
+///
+/// This trait abstracts the regular expression matching performed by
+/// [`VirtualSystem::regex_match`](regex::Match::regex_match) so that tests can supply a matcher of their
+/// choice in [`SystemState::regex_matcher`].
+pub trait RegexMatcher: Debug {
+    /// Tests whether the string matches the regular expression.
+    ///
+    /// See [`regex::Match::regex_match`] for the expected behavior.
+    fn regex_match(
+        &self,
+        regex: &CStr,
+        string: &CStr,
+    ) -> std::result::Result<bool, regex::MatchError>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Env;
     use crate::job::ProcessResult;
     use crate::system::FileType;
+    use crate::system::Timespec;
+    use crate::system::regex::Match as _;
     use crate::system::r#virtual::PIPE_SIZE;
     use crate::test_helper::WakeFlag;
     use assert_matches::assert_matches;
@@ -1677,6 +1772,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut state = system.state.borrow_mut();
         state.file_system.save(path, content).unwrap();
@@ -1704,6 +1800,7 @@ mod tests {
                         target: "some/file".into(),
                     },
                     permissions: Mode::default(),
+                    ..Default::default()
                 })),
             )
             .unwrap();
@@ -1753,6 +1850,231 @@ mod tests {
         state.file_system.save(path, content).unwrap();
         drop(state);
         assert!(system.is_executable_file(c"/some/file"));
+    }
+
+    #[test]
+    fn fstatat_returns_owner_and_times() {
+        let system = VirtualSystem::new();
+        let content = Inode {
+            owner: Uid(10),
+            group: Gid(20),
+            atime: Timespec::new(100, 1),
+            mtime: Timespec::new(200, 2),
+            ..Default::default()
+        };
+        let mut state = system.state.borrow_mut();
+        state
+            .file_system
+            .save("/file", Rc::new(RefCell::new(content)))
+            .unwrap();
+        drop(state);
+
+        let stat = system.fstatat(Fd(0), c"/file", true).unwrap();
+        assert_eq!(stat.uid, Uid(10));
+        assert_eq!(stat.gid, Gid(20));
+        assert_eq!(stat.atime, Timespec::new(100, 1));
+        assert_eq!(stat.mtime, Timespec::new(200, 2));
+    }
+
+    #[test]
+    fn faccessat_fails_for_non_existent_file() {
+        let system = VirtualSystem::new();
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/no/such/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
+        assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    fn save_file_with_owner(system: &VirtualSystem, owner: Uid, group: Gid, permissions: Mode) {
+        let content = Inode {
+            owner,
+            group,
+            permissions,
+            ..Default::default()
+        };
+        let mut state = system.state.borrow_mut();
+        state
+            .file_system
+            .save("/file", Rc::new(RefCell::new(content)))
+            .unwrap();
+    }
+
+    #[test]
+    fn faccessat_checks_user_bits_for_owner() {
+        let system = VirtualSystem::new();
+        system.current_process_mut().set_euid(Uid(10));
+        save_file_with_owner(
+            &system,
+            Uid(10),
+            Gid(20),
+            Mode::USER_READ | Mode::GROUP_WRITE,
+        );
+
+        assert_eq!(
+            system.faccessat(
+                AT_FDCWD,
+                c"/file",
+                AccessMode::Read.into(),
+                AccessFlag::EffectiveIds.into()
+            ),
+            Ok(())
+        );
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Write.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
+        assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_checks_group_bits_for_group_member() {
+        let system = VirtualSystem::new();
+        system.current_process_mut().set_egid(Gid(20));
+        save_file_with_owner(
+            &system,
+            Uid(10),
+            Gid(20),
+            Mode::USER_READ | Mode::GROUP_WRITE,
+        );
+
+        assert_eq!(
+            system.faccessat(
+                AT_FDCWD,
+                c"/file",
+                AccessMode::Write.into(),
+                AccessFlag::EffectiveIds.into()
+            ),
+            Ok(())
+        );
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
+        assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_checks_other_bits_for_others() {
+        let system = VirtualSystem::new();
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_ALL | Mode::OTHER_EXEC);
+
+        assert_eq!(
+            system.faccessat(
+                AT_FDCWD,
+                c"/file",
+                AccessMode::Execute.into(),
+                AccessFlag::EffectiveIds.into()
+            ),
+            Ok(())
+        );
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
+        assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_uses_effective_ids() {
+        let system = VirtualSystem::new();
+        let mut process = system.current_process_mut();
+        process.set_uid(Uid(10));
+        process.set_euid(Uid(11));
+        drop(process);
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_READ);
+
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            AccessFlag::EffectiveIds.into(),
+        );
+        assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_uses_real_ids_without_flag() {
+        let system = VirtualSystem::new();
+        let mut process = system.current_process_mut();
+        process.set_uid(Uid(10));
+        process.set_euid(Uid(11));
+        drop(process);
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_READ);
+
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/file",
+            AccessMode::Read.into(),
+            EnumSet::empty(),
+        );
+        assert_eq!(result, Ok(()));
+    }
+
+    #[test]
+    fn faccessat_checks_all_modes() {
+        let system = VirtualSystem::new();
+        system.current_process_mut().set_euid(Uid(10));
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::USER_READ | Mode::USER_EXEC);
+        let flags = AccessFlag::EffectiveIds.into();
+
+        let mode = AccessMode::Read | AccessMode::Execute;
+        assert_eq!(system.faccessat(AT_FDCWD, c"/file", mode, flags), Ok(()));
+        let mode = AccessMode::Read | AccessMode::Write;
+        let result = system.faccessat(AT_FDCWD, c"/file", mode, flags);
+        assert_eq!(result, Err(Errno::EACCES));
+    }
+
+    #[test]
+    fn faccessat_with_empty_mode_checks_existence() {
+        let system = VirtualSystem::new();
+        save_file_with_owner(&system, Uid(10), Gid(20), Mode::empty());
+
+        let result = system.faccessat(AT_FDCWD, c"/file", EnumSet::empty(), EnumSet::empty());
+        assert_eq!(result, Ok(()));
+        let result = system.faccessat(
+            AT_FDCWD,
+            c"/no/such/file",
+            EnumSet::empty(),
+            EnumSet::empty(),
+        );
+        assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    #[test]
+    fn regex_match_without_matcher_is_unsupported() {
+        let system = VirtualSystem::new();
+        let result = system.regex_match(c"a", c"a");
+        assert_eq!(result, Err(regex::MatchError::Unsupported));
+    }
+
+    #[derive(Debug)]
+    struct EqualityMatcher;
+
+    impl RegexMatcher for EqualityMatcher {
+        fn regex_match(
+            &self,
+            regex: &CStr,
+            string: &CStr,
+        ) -> std::result::Result<bool, regex::MatchError> {
+            Ok(regex == string)
+        }
+    }
+
+    #[test]
+    fn regex_match_delegates_to_matcher() {
+        let system = VirtualSystem::new();
+        system.state.borrow_mut().regex_matcher = Some(Rc::new(EqualityMatcher));
+        assert_eq!(system.regex_match(c"a", c"a"), Ok(true));
+        assert_eq!(system.regex_match(c"a", c"b"), Ok(false));
     }
 
     #[test]
@@ -2214,6 +2536,32 @@ mod tests {
         let file = system.state.borrow().file_system.get("file").unwrap();
         let file = file.borrow();
         assert_eq!(file.permissions, Mode::from_bits_retain(0o652));
+    }
+
+    #[test]
+    fn open_creating_non_existing_file_with_effective_ids() {
+        let system = VirtualSystem::new();
+        let mut process = system.current_process_mut();
+        process.set_uid(Uid(10));
+        process.set_euid(Uid(11));
+        process.set_gid(Gid(20));
+        process.set_egid(Gid(21));
+        drop(process);
+        system
+            .open(
+                c"file",
+                OfdAccess::WriteOnly,
+                OpenFlag::Create.into(),
+                Mode::ALL_9,
+            )
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+
+        let file = system.state.borrow().file_system.get("file").unwrap();
+        let file = file.borrow();
+        assert_eq!(file.owner, Uid(11));
+        assert_eq!(file.group, Gid(21));
     }
 
     #[test]

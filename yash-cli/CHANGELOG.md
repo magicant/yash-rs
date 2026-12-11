@@ -9,6 +9,13 @@ used by other programs.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.0] - Unreleased
+
+### Added
+
+- The `test` built-in and its synonym `[`, which evaluate a conditional
+  expression.
+
 ## [3.8.0] - 2026-11-28
 
 ### Added
@@ -540,6 +547,7 @@ later.
 
 - Initial release of the shell
 
+[3.9.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.9.0
 [3.8.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.8.0
 [3.7.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.7.0
 [3.6.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.6.0

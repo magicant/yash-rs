@@ -20,6 +20,8 @@
 //! underlying system, such as file system operations, process management,
 //! signal handling, and resource limit management:
 //!
+//! - [`Access`]: Declares the `faccessat` method for checking file access
+//!   permissions.
 //! - [`CaughtSignals`]: Declares the `caught_signals` method for retrieving
 //!   caught signals.
 //! - [`Chdir`]: Declares the `chdir` method for changing the current
@@ -75,6 +77,8 @@
 //! - [`Wait`]: Declares the `wait` method for waiting for child processes.
 //! - [`Write`]: Declares the `write` method for writing to file
 //!   descriptors.
+//! - [`regex::Match`]: Declares the `regex_match` method for matching strings
+//!   against regular expressions.
 //! - [`resource::GetRlimit`]: Declares the `getrlimit` method for
 //!   retrieving resource limits.
 //! - [`resource::SetRlimit`]: Declares the `setrlimit` method for
@@ -105,6 +109,7 @@ mod io;
 mod process;
 #[cfg(unix)]
 pub mod real;
+pub mod regex;
 pub mod resource;
 mod select;
 mod signal;
@@ -119,8 +124,8 @@ pub use self::errno::Errno;
 pub use self::errno::RawErrno;
 pub use self::errno::Result;
 pub use self::file_system::{
-    AT_FDCWD, Chdir, Dir, DirEntry, FileType, Fstat, GetCwd, IsExecutableFile, Mode, OfdAccess,
-    Open, OpenFlag, RawMode, Seek, Stat, Umask,
+    AT_FDCWD, Access, AccessFlag, AccessMode, Chdir, Dir, DirEntry, FileType, Fstat, GetCwd,
+    IsExecutableFile, Mode, OfdAccess, Open, OpenFlag, RawMode, Seek, Stat, Umask,
 };
 #[allow(deprecated, reason = "for backward compatible API")]
 pub use self::future::FlexFuture;
@@ -136,7 +141,7 @@ pub use self::signal::{
 };
 pub use self::sysconf::{ShellPath, Sysconf};
 pub use self::terminal::{Isatty, TcGetPgrp, TcSetPgrp};
-pub use self::time::{Clock, CpuTimes, Times};
+pub use self::time::{Clock, CpuTimes, Times, Timespec};
 pub use self::user::{GetPw, GetUid, Gid, RawGid, RawUid, Uid};
 #[cfg(doc)]
 use self::r#virtual::VirtualSystem;

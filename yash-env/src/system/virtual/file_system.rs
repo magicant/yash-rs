@@ -16,7 +16,7 @@
 
 //! File system in a virtual system.
 
-use super::super::{Dir, DirEntry, Errno, FileType, Gid, Uid};
+use super::super::{Dir, DirEntry, Errno, FileType, Gid, Timespec, Uid};
 use super::FileBody;
 use crate::path::{Component, Path};
 use crate::str::UnixStr;
@@ -43,6 +43,7 @@ impl Default for FileSystem {
                     files: HashMap::new(),
                 },
                 permissions: DEFAULT_DIRECTORY_MODE,
+                ..Default::default()
             })),
         }
     }
@@ -105,6 +106,7 @@ impl FileSystem {
                                 files: HashMap::new(),
                             },
                             permissions: DEFAULT_DIRECTORY_MODE,
+                            ..Default::default()
                         }));
                         Rc::clone(vacant.insert(child))
                     }
@@ -169,13 +171,41 @@ impl FileSystem {
 }
 
 /// File on the file system
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+///
+/// The virtual system does not update the timestamps when the file is accessed
+/// or modified. Tests that depend on the timestamps should set them directly.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Inode {
     /// File content
     pub body: FileBody,
     /// Access permissions
     pub permissions: Mode,
-    // TODO owner user and group, etc.
+    /// User ID of the file owner
+    pub owner: Uid,
+    /// Group ID of the file owner
+    pub group: Gid,
+    /// Time of last access
+    pub atime: Timespec,
+    /// Time of last data modification
+    pub mtime: Timespec,
+}
+
+/// The default inode is an empty regular file.
+///
+/// The owner and group default to the same IDs as the default user and group
+/// IDs of a [`Process`](super::Process), so that the default process owns the
+/// file.
+impl Default for Inode {
+    fn default() -> Self {
+        Inode {
+            body: FileBody::default(),
+            permissions: Mode::default(),
+            owner: Uid(1),
+            group: Gid(1),
+            atime: Timespec::default(),
+            mtime: Timespec::default(),
+        }
+    }
 }
 
 impl Inode {
@@ -183,18 +213,13 @@ impl Inode {
     pub fn new<T: Into<Vec<u8>>>(bytes: T) -> Self {
         Inode {
             body: FileBody::new(bytes),
-            permissions: Mode::default(),
+            ..Default::default()
         }
     }
 
     /// Returns the metadata of the file.
     ///
-    /// Currently, only the following fields are filled:
-    ///
-    /// - `ino`
-    /// - `mode`
-    /// - `type`
-    /// - `size`
+    /// Currently, the `dev` and `nlink` fields are always 1.
     #[must_use]
     pub fn stat(&self) -> Stat {
         Stat {
@@ -203,9 +228,11 @@ impl Inode {
             mode: self.permissions,
             r#type: self.body.r#type(),
             nlink: 1,
-            uid: Uid(1),
-            gid: Gid(1),
+            uid: self.owner,
+            gid: self.group,
             size: self.body.size() as u64,
+            atime: self.atime,
+            mtime: self.mtime,
         }
     }
 }
@@ -242,7 +269,11 @@ pub struct Stat {
     pub gid: Gid,
     /// Length of the file in bytes
     pub size: u64,
-    // TODO: atime, mtime, ctime, (birthtime)
+    /// Time of last access
+    pub atime: Timespec,
+    /// Time of last data modification
+    pub mtime: Timespec,
+    // TODO: ctime, (birthtime)
 }
 
 impl Stat {
@@ -289,6 +320,14 @@ impl super::super::Stat for Stat {
     #[inline(always)]
     fn size(&self) -> u64 {
         self.size
+    }
+    #[inline(always)]
+    fn atime(&self) -> Timespec {
+        self.atime
+    }
+    #[inline(always)]
+    fn mtime(&self) -> Timespec {
+        self.mtime
     }
 }
 
