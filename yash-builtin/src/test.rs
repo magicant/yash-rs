@@ -399,22 +399,24 @@ mod tests {
 
     #[test]
     fn main_rejects_non_posix_expression_under_portable_option() {
-        let (mut env, system) = env_with_state();
-        env.options.set(Portable, On);
-
         for args in [
             &["a", "==", "a"][..],
             &["-v", "x"],
             &["a", "-a", "b"],
             &["(", "a", ")"],
-            &["a", "=", "a", "=", "a"],
+            &["!", "!", "!", "!", "x"],
         ] {
+            let (mut env, system) = env_with_state();
+            env.options.set(Portable, On);
             let result = run(&mut env, args);
             assert_eq!(result.exit_status(), ExitStatus::ERROR, "{args:?}");
+            assert_stderr(&system.state, |stderr| {
+                assert!(
+                    stderr.contains("non-portable expression"),
+                    "{args:?}: {stderr:?}"
+                )
+            });
         }
-        assert_stderr(&system.state, |stderr| {
-            assert!(stderr.contains("non-portable expression"), "{stderr:?}")
-        });
     }
 
     #[test]
