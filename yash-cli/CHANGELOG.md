@@ -14,10 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The `test` built-in and its synonym `[`, which evaluate a conditional
-  expression. Besides the POSIX operators, they support the binary `-a` and
-  `-o` operators, parentheses, and the `-G`, `-k`, `-N`, `-O`, `-o`, `-v`,
-  `==`, `===`, `!==`, `<=`, `>=`, `=~`, and version number comparison
-  operators. The `portable` option rejects these extensions.
+  expression.
 
 ## [3.8.0] - 2026-11-28
 
