@@ -25,10 +25,14 @@ mod errno;
 mod fd_set;
 mod file_system;
 mod open_flag;
+mod regex;
 mod resource;
 mod signal;
 
 use super::AT_FDCWD;
+use super::Access;
+use super::AccessFlag;
+use super::AccessMode;
 use super::CaughtSignals;
 use super::Chdir;
 use super::Clock;
@@ -251,17 +255,6 @@ impl RealSystem {
     pub unsafe fn new() -> Self {
         RealSystem(())
     }
-
-    // TODO Should use AT_EACCESS on all platforms
-    #[cfg(not(target_os = "redox"))]
-    fn has_execute_permission(&self, path: &CStr) -> bool {
-        (unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::X_OK, libc::AT_EACCESS) })
-            != -1
-    }
-    #[cfg(target_os = "redox")]
-    fn has_execute_permission(&self, path: &CStr) -> bool {
-        (unsafe { libc::access(path.as_ptr(), libc::X_OK) }) != -1
-    }
 }
 
 impl Fstat for RealSystem {
@@ -293,7 +286,45 @@ impl IsExecutableFile for RealSystem {
     fn is_executable_file(&self, path: &CStr) -> bool {
         self.fstatat(AT_FDCWD, path, true)
             .is_ok_and(|stat| stat.is_regular_file())
-            && self.has_execute_permission(path)
+            && self
+                .faccessat(
+                    AT_FDCWD,
+                    path,
+                    AccessMode::Execute.into(),
+                    AccessFlag::EffectiveIds.into(),
+                )
+                .is_ok()
+    }
+}
+
+impl Access for RealSystem {
+    fn faccessat(
+        &self,
+        dir_fd: Fd,
+        path: &CStr,
+        mode: EnumSet<AccessMode>,
+        flags: EnumSet<AccessFlag>,
+    ) -> Result<()> {
+        let raw_mode = if mode.is_empty() {
+            libc::F_OK
+        } else {
+            mode.iter()
+                .map(|mode| match mode {
+                    AccessMode::Read => libc::R_OK,
+                    AccessMode::Write => libc::W_OK,
+                    AccessMode::Execute => libc::X_OK,
+                })
+                .fold(0, |acc, bit| acc | bit)
+        };
+        let raw_flags = flags
+            .iter()
+            .map(|flag| match flag {
+                AccessFlag::EffectiveIds => libc::AT_EACCESS,
+            })
+            .fold(0, |acc, bit| acc | bit);
+        unsafe { libc::faccessat(dir_fd.0, path.as_ptr(), raw_mode, raw_flags) }
+            .errno_if_m1()
+            .map(drop)
     }
 }
 
@@ -1186,6 +1217,7 @@ impl Dir for RealDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::Timespec;
 
     #[test]
     fn real_system_directory_entries() {
@@ -1196,6 +1228,22 @@ mod tests {
             count += 1;
         }
         assert!(count > 0);
+    }
+
+    #[test]
+    fn real_system_stat_times_match_std() {
+        use std::os::unix::fs::MetadataExt as _;
+        // Use a file that no other test accesses, so that its access time does
+        // not change between the two snapshots.
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = CString::new(file.path().as_os_str().as_bytes()).unwrap();
+        let system = unsafe { RealSystem::new() };
+        let stat = system.fstatat(AT_FDCWD, &path, true).unwrap();
+        let metadata = std::fs::metadata(file.path()).unwrap();
+        let atime = Timespec::new(metadata.atime(), metadata.atime_nsec() as u32);
+        let mtime = Timespec::new(metadata.mtime(), metadata.mtime_nsec() as u32);
+        assert_eq!(stat.atime(), atime);
+        assert_eq!(stat.mtime(), mtime);
     }
 
     // This test depends on static variables.

@@ -1,6 +1,6 @@
 [package]
 name = "yash-env"
-version = "0.17.3"
+version = "0.18.0"
 authors = ["WATANABE Yuki <magicant@wonderwand.net>"]
 edition = "2024"
 rust-version = "1.96.0"
