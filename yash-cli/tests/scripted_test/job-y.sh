@@ -5,12 +5,11 @@
 # job is still running. A subshell starts another job and waits for it to finish
 # to make sure the main shell process receives the SIGCHLD signal and examines
 # the latest job status. The test case checks if the job is reported as done
-# before the prompt for the next line is displayed. PS1 is exported so that the
-# prompt does not depend on whether the user is root.
-(
-export PS1='$ '
+# before the prompt for the next line is displayed. The rcfile sets PS1 so that
+# the prompt does not depend on whether the user is root.
+echo "PS1='\$ '" >ps1rc
 
-test_e 'interactive shell reports job status before prompt' -im
+test_e 'interactive shell reports job status before prompt' -im --rcfile=ps1rc
 echo >&2; { sleep 0& } 2>/dev/null; while kill -0 $! 2>/dev/null; do :; done; (sleep 0& wait)
 echo done >&2; exit
 __IN__
@@ -18,7 +17,6 @@ $
 [1] + Done                 sleep 0
 $ done
 __ERR__
-)
 
 mkfifo sync
 
