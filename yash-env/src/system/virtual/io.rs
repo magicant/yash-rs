@@ -443,6 +443,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut open_file = OpenFileDescription::new(
             fifo, /* offset */ 0, /* is_readable */ true, /* is_writable */ false,
@@ -466,6 +467,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut open_file = OpenFileDescription::new(
             fifo, /* offset */ 0, /* is_readable */ true, /* is_writable */ false,
@@ -549,6 +551,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut open_file = OpenFileDescription::new(
             fifo, /* offset */ 0, /* is_readable */ false, /* is_writable */ true,
@@ -571,6 +574,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut open_file = OpenFileDescription::new(
             fifo, /* offset */ 0, /* is_readable */ false, /* is_writable */ true,
@@ -622,6 +626,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut open_file = OpenFileDescription::new(
             fifo, /* offset */ 0, /* is_readable */ false, /* is_writable */ true,
@@ -653,6 +658,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let mut open_file = OpenFileDescription::new(
             fifo, /* offset */ 0, /* is_readable */ false, /* is_writable */ true,
@@ -760,6 +766,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let open_file = OpenFileDescription {
             inode: Rc::clone(&file),
@@ -789,6 +796,7 @@ mod tests {
                 pending_write_wakers: WakerSet::new(),
             },
             permissions: Mode::default(),
+            ..Default::default()
         }));
         let open_file = OpenFileDescription {
             inode: Rc::clone(&file),

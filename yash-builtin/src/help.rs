@@ -75,6 +75,7 @@ impl Default for HelpTable {
         Self(HashMap::from([
             (".", crate::source::HELP),
             (":", crate::colon::HELP),
+            ("[", crate::test::HELP),
             ("alias", crate::alias::HELP),
             ("bg", crate::bg::HELP),
             ("break", crate::r#break::HELP),
@@ -100,6 +101,7 @@ impl Default for HelpTable {
             ("set", crate::set::HELP),
             ("shift", crate::shift::HELP),
             ("source", crate::source::HELP),
+            ("test", crate::test::HELP),
             ("times", crate::times::HELP),
             ("trap", crate::trap::HELP),
             ("true", crate::r#true::HELP),

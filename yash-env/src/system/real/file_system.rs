@@ -16,7 +16,7 @@
 
 //! Extension to [`crate::system::file_system`] for the real system
 
-use super::super::{FileType, Gid, Mode, RawMode, Uid};
+use super::super::{FileType, Gid, Mode, RawMode, Timespec, Uid};
 use std::mem::MaybeUninit;
 
 impl FileType {
@@ -33,6 +33,29 @@ impl FileType {
             _ => Self::Other,
         }
     }
+}
+
+/// Extracts a timestamp from a `stat` structure.
+///
+/// The arguments are the `stat` structure followed by the names of the fields
+/// that hold the timestamp on different platforms: the seconds field and the
+/// nanoseconds field of most platforms, the nanoseconds field of NetBSD, and
+/// the `timespec` field of the platforms that do not have the former fields.
+macro_rules! timespec {
+    ($stat:expr, $sec:ident, $nsec:ident, $netbsd_nsec:ident, $timespec:ident) => {{
+        #[cfg(not(any(
+            target_os = "aix",
+            target_os = "hurd",
+            target_os = "netbsd",
+            target_os = "nto",
+        )))]
+        let (sec, nsec) = ($stat.$sec, $stat.$nsec);
+        #[cfg(target_os = "netbsd")]
+        let (sec, nsec) = ($stat.$sec, $stat.$netbsd_nsec);
+        #[cfg(any(target_os = "aix", target_os = "hurd", target_os = "nto"))]
+        let (sec, nsec) = ($stat.$timespec.tv_sec, $stat.$timespec.tv_nsec);
+        Timespec::new(sec as i64, nsec as u32)
+    }};
 }
 
 /// Metadata of a file in the real file system
@@ -101,6 +124,16 @@ impl super::super::Stat for Stat {
     #[inline(always)]
     fn size(&self) -> u64 {
         (unsafe { (*self.0.as_ptr()).st_size }) as u64
+    }
+    #[inline]
+    fn atime(&self) -> Timespec {
+        let stat = unsafe { &*self.0.as_ptr() };
+        timespec!(stat, st_atime, st_atime_nsec, st_atimensec, st_atim)
+    }
+    #[inline]
+    fn mtime(&self) -> Timespec {
+        let stat = unsafe { &*self.0.as_ptr() };
+        timespec!(stat, st_mtime, st_mtime_nsec, st_mtimensec, st_mtim)
     }
 
     fn is_regular_file(&self) -> bool {

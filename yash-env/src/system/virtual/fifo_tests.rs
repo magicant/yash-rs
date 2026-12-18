@@ -38,6 +38,7 @@ fn create_fifo(system: &VirtualSystem) {
                     pending_write_wakers: WakerSet::new(),
                 },
                 permissions: Mode::empty(),
+                ..Default::default()
             })),
         )
         .unwrap();

@@ -288,6 +288,7 @@ mod tests {
                 target: PathBuf::from("."),
             },
             permissions: Default::default(),
+            ..Default::default()
         };
         system
             .state
