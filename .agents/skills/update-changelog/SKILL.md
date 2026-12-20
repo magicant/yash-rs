@@ -76,6 +76,9 @@ Produce changelog updates that:
      is what that option is for.
    - **Background and comparative detail**, such as how other shells or older
      versions behave.
+   - **Details that the manual already lists**, such as the operators or options
+     of a new built-in. Naming the new feature is enough; the reader can find the
+     details in the manual.
    - **Guidance the shell itself prints.** If the error message already tells the
      user to write `--` instead, the changelog does not repeat it.
    - **What the change does *not* affect**, unless a reader would otherwise expect
