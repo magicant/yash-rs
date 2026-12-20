@@ -56,6 +56,12 @@ A _private dependency_ is used internally and not visible to downstream users.
 - Private dependency versions:
     - libc 0.2.171 → 0.2.187
 
+### Fixed
+
+- `VirtualSystem` and `system::r#virtual::FileSystem::get` now reject an empty
+  pathname (and a symbolic link with an empty target) with `Errno::ENOENT`
+  instead of resolving it to the current or root directory.
+
 ## [0.17.3] - 2026-11-22
 
 ### Changed

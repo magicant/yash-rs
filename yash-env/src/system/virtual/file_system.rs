@@ -128,6 +128,9 @@ impl FileSystem {
     /// TODO Reject relative path
     pub fn get<P: AsRef<Path>>(&self, path: P) -> Result<Rc<RefCell<Inode>>, Errno> {
         fn main(fs: &FileSystem, path: &Path) -> Result<Rc<RefCell<Inode>>, Errno> {
+            if path.as_unix_str().is_empty() {
+                return Err(Errno::ENOENT);
+            }
             let components = path.components();
             let mut nodes = vec![Rc::clone(&fs.root)];
             for component in components {
@@ -477,6 +480,13 @@ mod tests {
         let result = fs.get("/no_such_file");
         assert_eq!(result, Err(Errno::ENOENT));
         let result = fs.get("/no_such_directory/foo");
+        assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    #[test]
+    fn file_system_get_empty_path() {
+        let fs = FileSystem::default();
+        let result = fs.get("");
         assert_eq!(result, Err(Errno::ENOENT));
     }
 
