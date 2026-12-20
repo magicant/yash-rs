@@ -39,13 +39,14 @@ Produce:
    Use a subject-only message for small self-explanatory changes. Add a body when the change affects behavior, touches multiple areas, has follow-up constraints, or needs context for reviewers.
 
 5. Write the subject line.
-   Prefer the imperative mood. Keep it specific and compact. Target 50 characters or fewer when possible, and keep the subject at 72 characters or fewer.
+   Prefer the imperative mood. Keep it specific and compact, so that a reader can understand it without opening the diff. Target 50 characters or fewer when possible, and keep the subject at 72 characters or fewer.
    Do not start the subject with a marker prefix such as `fix:`, `feat:`, or `fix(scope):`. Unless the user explicitly requests that convention, write a plain sentence-style subject (for example, `Preserve redirection order in subshell execution`).
 
 6. Write the body if needed.
    Explain the motivation, notable implementation detail, and observable impact in short paragraphs or flat bullets. Mention tests only when they add meaning.
 
-7. Validate against the diff.
+7. Review the draft.
+   Reread the draft against all the rules in steps 2 to 6, the Decision Points, the Heuristics, and the Limits, and fix anything that breaks one.
    Check that every claim is supported by the changes. Remove filler words, avoid generic verbs like "add", "fix", "update" or "improve", and make sure unrelated edits are not bundled into the description.
    If the provided diff is incomplete or irrelevant, inform the user and request clarification or a valid diff.
    Confirm the subject does not match marker patterns like `^[a-z]+(\([^\)]*\))?!?:`.
@@ -60,15 +61,6 @@ Produce:
 - If the change is internal-only, emphasize the code path or invariant rather than inventing user impact.
 - If the change is user-visible, name the behavior change explicitly.
 - If the diff is mostly mechanical, describe the transformation and skip invented motivation.
-
-## Quality Checks
-
-- The subject is understandable without opening the diff.
-- The subject names the real change, not a vague activity.
-- The subject does not begin with marker prefixes such as `type:` or `type(scope):`.
-- The body explains why the change exists when that is not obvious.
-- The message does not claim behavior or intent that the diff does not support.
-- The wording is short enough to scan quickly but detailed enough to be useful in history.
 
 ## Output Format
 

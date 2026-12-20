@@ -76,6 +76,9 @@ Produce changelog updates that:
      is what that option is for.
    - **Background and comparative detail**, such as how other shells or older
      versions behave.
+   - **Details that the manual already lists**, such as the operators or options
+     of a new built-in. Naming the new feature is enough; the reader can find the
+     details in the manual.
    - **Guidance the shell itself prints.** If the error message already tells the
      user to write `--` instead, the changelog does not repeat it.
    - **What the change does *not* affect**, unless a reader would otherwise expect
@@ -106,6 +109,14 @@ Produce changelog updates that:
 8. Validate consistency.
    Ensure each edited changelog version matches the corresponding crate version and wording is factual.
 
+9. Review the result.
+   Reread the edited changelogs against all the rules in steps 1 to 8, the
+   Decision Points, and the Limits, and fix anything that breaks one. Check that
+   every affected crate has a changelog entry, and that every bullet you added or
+   changed follows the rules. Also reread the whole Unreleased section of each
+   edited changelog for duplicate bullets and for bullets that the current change
+   supersedes.
+
 ## Decision Points
 
 - If change is not user-visible but affects crate users (library API or semantics):
@@ -127,26 +138,6 @@ Produce changelog updates that:
 
 - If no relevant changelog section exists for the target unreleased version:
   create `[x.y.z] - Unreleased` before adding bullets.
-
-## Quality Checks
-
-- Every affected crate has matching changelog coverage.
-- Category headings are consistent with repository style.
-- Bullets describe behavior or impact, not vague implementation activity.
-- Where a change gives users something new, the bullet says so; where it does not,
-  it stays minimal.
-- No bullet explains a reason that follows from the change itself and the purpose of
-  the feature involved, recounts how other shells or older versions behave, repeats
-  guidance the shell already prints in its error message, or states what the change
-  leaves unchanged without a reason to.
-- In `yash-cli/CHANGELOG.md`, bullets stay user-facing and avoid deep internal details.
-- Bullets are ordered by importance and relatedness, not by edit time.
-- No duplicate bullets across categories.
-- `yash-cli` changelog is updated when user-visible shell behavior changed.
-- No contradiction between changelog text and code changes.
-- No bullet in the Unreleased section is superseded or contradicted by another bullet
-  in the same section. Each feature or fix appears exactly once, described as it will
-  exist in the next release rather than as a sequence of intermediate steps.
 
 ## Output Format
 
