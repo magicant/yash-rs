@@ -142,6 +142,9 @@ impl FileSystem {
                     }
                 };
 
+                // TODO Follow symbolic links in intermediate path components.
+                // Currently, a symbolic link to a directory in the middle of
+                // the path is not followed and results in ENOTDIR.
                 let node_ref = nodes.last().unwrap().borrow();
                 let children = match &node_ref.body {
                     FileBody::Directory { files } => files,
