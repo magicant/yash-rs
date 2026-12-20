@@ -211,6 +211,14 @@ mod tests {
     }
 
     #[test]
+    fn empty_path_is_false() {
+        let system = VirtualSystem::new();
+        assert!(!Exists.eval(&system, ""));
+        assert!(!Directory.eval(&system, ""));
+        assert!(!Readable.eval(&system, ""));
+    }
+
+    #[test]
     fn path_with_null_character_is_false() {
         let system = VirtualSystem::new();
         assert!(!Exists.eval(&system, "/\0"));

@@ -315,11 +315,13 @@ impl VirtualSystem {
         f(&mut ofd.borrow_mut())
     }
 
-    fn resolve_relative_path<'a>(&self, path: &'a Path) -> Cow<'a, Path> {
-        if path.is_absolute() {
-            Cow::Borrowed(path)
+    fn resolve_relative_path<'a>(&self, path: &'a Path) -> Result<Cow<'a, Path>> {
+        if path.as_unix_str().is_empty() {
+            Err(Errno::ENOENT)
+        } else if path.is_absolute() {
+            Ok(Cow::Borrowed(path))
         } else {
-            Cow::Owned(self.current_process().cwd.join(path))
+            Ok(Cow::Owned(self.current_process().cwd.join(path)))
         }
     }
 
@@ -335,7 +337,7 @@ impl VirtualSystem {
 
         let mut path = Cow::Borrowed(path);
         for _count in 0.._POSIX_SYMLOOP_MAX {
-            let resolved_path = self.resolve_relative_path(&path);
+            let resolved_path = self.resolve_relative_path(&path)?;
             let inode = self.state.borrow().file_system.get(&resolved_path)?;
             if !follow_symlinks {
                 return Ok(inode);
@@ -343,6 +345,9 @@ impl VirtualSystem {
 
             let inode_ref = inode.borrow();
             if let FileBody::Symlink { target } = &inode_ref.body {
+                if target.as_unix_str().is_empty() {
+                    return Err(Errno::ENOENT);
+                }
                 let mut new_path = resolved_path.into_owned();
                 new_path.pop();
                 new_path.push(target);
@@ -412,7 +417,7 @@ impl VirtualSystem {
         flags: EnumSet<OpenFlag>,
         mode: Mode,
     ) -> Result<(Rc<RefCell<Inode>>, bool, bool)> {
-        let path = self.resolve_relative_path(Path::new(UnixStr::from_bytes(path.to_bytes())));
+        let path = self.resolve_relative_path(Path::new(UnixStr::from_bytes(path.to_bytes())))?;
         let process = self.current_process();
         let (umask, euid, egid) = (process.umask, process.euid(), process.egid());
         drop(process);
@@ -1730,6 +1735,14 @@ mod tests {
     }
 
     #[test]
+    fn fstatat_empty_path() {
+        let system = VirtualSystem::new();
+        system.chdir(c"/tmp").unwrap();
+        assert_eq!(system.fstatat(AT_FDCWD, c"", true), Err(Errno::ENOENT));
+        assert_eq!(system.fstatat(AT_FDCWD, c"", false), Err(Errno::ENOENT));
+    }
+
+    #[test]
     fn fstatat_regular_file() {
         let system = VirtualSystem::new();
         let path = "/some/file";
@@ -1825,9 +1838,39 @@ mod tests {
     }
 
     #[test]
+    fn fstatat_symlink_with_empty_target() {
+        let system = VirtualSystem::new();
+        system
+            .state
+            .borrow_mut()
+            .file_system
+            .save(
+                "/link",
+                Rc::new(RefCell::new(Inode {
+                    body: FileBody::Symlink {
+                        target: PathBuf::new(),
+                    },
+                    ..Default::default()
+                })),
+            )
+            .unwrap();
+
+        assert_eq!(system.fstatat(AT_FDCWD, c"/link", true), Err(Errno::ENOENT));
+        let stat = system.fstatat(AT_FDCWD, c"/link", false).unwrap();
+        assert_eq!(stat.r#type, FileType::Symlink);
+    }
+
+    #[test]
     fn is_executable_file_non_existing_file() {
         let system = VirtualSystem::new();
         assert!(!system.is_executable_file(c"/no/such/file"));
+    }
+
+    #[test]
+    fn is_executable_file_empty_path() {
+        let system = VirtualSystem::new();
+        system.chdir(c"/tmp").unwrap();
+        assert!(!system.is_executable_file(c""));
     }
 
     #[test]
@@ -1887,6 +1930,14 @@ mod tests {
             AccessMode::Read.into(),
             AccessFlag::EffectiveIds.into(),
         );
+        assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    #[test]
+    fn faccessat_fails_for_empty_path() {
+        let system = VirtualSystem::new();
+        system.chdir(c"/tmp").unwrap();
+        let result = system.faccessat(AT_FDCWD, c"", EnumSet::empty(), EnumSet::empty());
         assert_eq!(result, Err(Errno::ENOENT));
     }
 
@@ -2494,6 +2545,28 @@ mod tests {
     }
 
     #[test]
+    fn open_empty_path() {
+        let system = VirtualSystem::new();
+        system.chdir(c"/tmp").unwrap();
+        let result = system
+            .open(c"", OfdAccess::ReadOnly, EnumSet::empty(), Mode::empty())
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Err(Errno::ENOENT));
+
+        let result = system
+            .open(
+                c"",
+                OfdAccess::WriteOnly,
+                OpenFlag::Create.into(),
+                Mode::ALL_9,
+            )
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    #[test]
     fn open_creating_non_existing_file() {
         let system = VirtualSystem::new();
         let result = system
@@ -2945,6 +3018,14 @@ mod tests {
                 UnixString::from("file")
             ]
         );
+    }
+
+    #[test]
+    fn opendir_empty_path() {
+        let system = VirtualSystem::new();
+        system.chdir(c"/tmp").unwrap();
+        let result = system.opendir(c"");
+        assert_eq!(result.unwrap_err(), Errno::ENOENT);
     }
 
     // TODO Test sigmask
@@ -3685,6 +3766,16 @@ mod tests {
     }
 
     #[test]
+    fn execve_returns_enoent_on_empty_path() {
+        let system = VirtualSystem::new();
+        let result = system
+            .execve(c"", &[] as &[CString], &[] as &[CString])
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    #[test]
     fn exit_sets_current_process_state_to_exited() {
         let system = VirtualSystem::new();
         system.exit(ExitStatus(42)).now_or_never();
@@ -3740,6 +3831,16 @@ mod tests {
 
         let result = system.chdir(c"/no/such/dir");
         assert_eq!(result, Err(Errno::ENOENT));
+    }
+
+    #[test]
+    fn chdir_fails_with_empty_path() {
+        let system = VirtualSystem::new();
+        system.chdir(c"/tmp").unwrap();
+
+        let result = system.chdir(c"");
+        assert_eq!(result, Err(Errno::ENOENT));
+        assert_eq!(system.current_process().cwd, Path::new("/tmp"));
     }
 
     #[test]
