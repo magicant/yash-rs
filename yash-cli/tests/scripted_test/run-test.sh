@@ -76,7 +76,7 @@ log_file="$(absolute "$log_file")"
 
 exec >|"$log_file"
 
-export LC_CTYPE="${LC_ALL-${LC_CTYPE-$LANG}}"
+export LC_CTYPE="${LC_ALL-${LC_CTYPE-${LANG-}}}"
 export LANG=C
 export YASH_LOADPATH= # ignore default yashrc
 unset -v CDPATH COLUMNS COMMAND_NOT_FOUND_HANDLER DIRSTACK ECHO_STYLE ENV
