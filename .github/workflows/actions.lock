@@ -4,7 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/ci.yml':
-        - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
+        - 'actions-rust-lang/setup-rust-toolchain@v2.0.2'
         - 'actions/checkout@v7.0.1'
         - 'giraffate/clippy-action@v1.0.1'
         - 'kesin11/actions-timeline@v4.0.0'
@@ -17,15 +17,15 @@ workflows:
         - 'kesin11/actions-timeline@v4.0.0'
         - 'taiki-e/install-action@v2.90.8'
     '.github/workflows/release.yml':
-        - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
+        - 'actions-rust-lang/setup-rust-toolchain@v2.0.2'
         - 'actions/attest@v4.2.2'
         - 'actions/checkout@v7.0.1'
         - 'taiki-e/create-gh-release-action@v1.12.0'
         - 'taiki-e/upload-rust-binary-action@v1.30.2'
 dependencies:
-    'actions-rust-lang/setup-rust-toolchain@v2.0.1':
-        ref: 'v2.0.1'
-        commit: 'sha1-a188e68d0fd2bd36ad51dccb2b07ba6e75105f30'
+    'actions-rust-lang/setup-rust-toolchain@v2.0.2':
+        ref: 'v2.0.2'
+        commit: 'sha1-3f76200202540b8520e0c156f4476e06c333d410'
         owner_id: 103899579
         repo_id: 482610590
         uses:

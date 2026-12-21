@@ -18,7 +18,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
         components: clippy, rustfmt
@@ -39,7 +39,7 @@ jobs:
       pull-requests: write
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
         components: clippy
@@ -56,7 +56,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
     - name: Run extra tests
@@ -67,7 +67,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
     - name: Run release build checks
@@ -78,7 +78,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
     - uses: taiki-e/install-action@v2.90.8
@@ -96,7 +96,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: nightly, 1.96.0
         # Warnings are checked by the jobs using the stable toolchain. Older
@@ -116,7 +116,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
     - name: Test yash-arith
@@ -143,7 +143,7 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+    - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
       with:
         toolchain: stable
     - uses: taiki-e/install-action@v2.90.8
