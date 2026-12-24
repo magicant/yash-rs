@@ -5,7 +5,7 @@ This repository contains the yash-rs project, a POSIX-compliant shell written in
 ## Scope and priorities
 
 - Preserve POSIX shell behavior unless the task explicitly changes it.
-- Keep changes minimal and crate-local when possible.
+- Keep the functional change minimal and crate-local when possible. This does not limit the refactoring pass, whose scope is defined in [Refactoring](#refactoring).
 - Prefer links to canonical docs over duplicating policy text.
 
 ## Quick start commands
@@ -16,7 +16,7 @@ Run from repository root.
 - Extra checks (TOML/lints/features): `./check-extra.sh`
 - SemVer checks for workspace crates: `./check-semver.sh`
 - Release feature-matrix checks: `./check-release-build.sh`
-- Per-crate MSRV checks: `./check-msrv.sh <crate>`
+- MSRV checks for all workspace crates: `./check-msrv.sh` (needs `Cargo.toml` and `Cargo.lock` to have no unstaged changes, because it edits and restores them)
 - Build and check the user manual: `./check-docs.sh`
 
 ## Testing expectations
