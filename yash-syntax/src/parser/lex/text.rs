@@ -470,7 +470,7 @@ mod tests {
             .text(
                 |c| {
                     assert!(
-                        matches!(c, 'a' | 'b' | 'c'),
+                        matches!(c, 'a'..='c'),
                         "unexpected call to is_delimiter({c:?}), called={called}"
                     );
                     called += 1;
@@ -495,7 +495,7 @@ mod tests {
             .text(
                 |c| {
                     assert!(
-                        matches!(c, 'a' | 'b' | 'c'),
+                        matches!(c, 'a'..='c'),
                         "unexpected call to is_delimiter({c:?}), called={called}"
                     );
                     called += 1;
