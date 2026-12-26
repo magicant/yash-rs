@@ -139,6 +139,49 @@ impl FromStr for UnaryOperator {
     }
 }
 
+impl UnaryOperator {
+    /// Returns the spelling of the operator.
+    ///
+    /// For [`FileUnaryOperator::Symlink`], this returns `"-L"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        use FileUnaryOperator as F;
+        use StringUnaryOperator as S;
+        use UnaryOperator::*;
+        match self {
+            File(F::BlockDevice) => "-b",
+            File(F::CharacterDevice) => "-c",
+            File(F::Directory) => "-d",
+            File(F::Exists) => "-e",
+            File(F::Regular) => "-f",
+            File(F::OwnedByEffectiveGroup) => "-G",
+            File(F::SetGroupId) => "-g",
+            File(F::Symlink) => "-L",
+            File(F::Sticky) => "-k",
+            File(F::ModifiedSinceAccessed) => "-N",
+            File(F::OwnedByEffectiveUser) => "-O",
+            File(F::Fifo) => "-p",
+            File(F::Readable) => "-r",
+            File(F::Socket) => "-S",
+            File(F::NonEmpty) => "-s",
+            File(F::SetUserId) => "-u",
+            File(F::Writable) => "-w",
+            File(F::Executable) => "-x",
+            String(S::NonEmpty) => "-n",
+            String(S::Empty) => "-z",
+            Terminal => "-t",
+            Option => "-o",
+            Variable => "-v",
+        }
+    }
+}
+
+impl std::fmt::Display for UnaryOperator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Binary operator that compares two strings
 ///
 /// The `=`, `!=`, `===`, and `!==` operators test equality, and the others
@@ -220,10 +263,14 @@ impl Comparison {
     /// Tests whether the operands satisfy the relation.
     ///
     /// This function is generic so that the caller can choose the type of
-    /// the integers.
+    /// the operands. If `lhs.partial_cmp(rhs)` returns `None`, only
+    /// [`NotEqual`](Self::NotEqual) returns `true`.
     #[must_use]
-    pub fn eval<T: Ord + ?Sized>(self, lhs: &T, rhs: &T) -> bool {
-        self.matches(lhs.cmp(rhs))
+    pub fn eval<T: PartialOrd + ?Sized>(self, lhs: &T, rhs: &T) -> bool {
+        match lhs.partial_cmp(rhs) {
+            Some(ordering) => self.matches(ordering),
+            None => self == Self::NotEqual,
+        }
     }
 }
 
@@ -310,6 +357,71 @@ impl FromStr for BinaryOperator {
             "-ge" => Integer(C::GreaterEqual),
             _ => Other(s.parse()?),
         })
+    }
+}
+
+impl NonIntegerBinaryOperator {
+    /// Returns the spelling of the operator.
+    ///
+    /// For [`StringBinaryOperator::Equal`], this returns `"="`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        use Comparison as C;
+        use FileBinaryOperator as F;
+        use NonIntegerBinaryOperator::*;
+        use StringBinaryOperator as S;
+        match self {
+            File(F::NewerThan) => "-nt",
+            File(F::OlderThan) => "-ot",
+            File(F::SameFile) => "-ef",
+            String(S::Equal) => "=",
+            String(S::NotEqual) => "!=",
+            String(S::CollateEqual) => "===",
+            String(S::CollateNotEqual) => "!==",
+            String(S::Less) => "<",
+            String(S::LessEqual) => "<=",
+            String(S::Greater) => ">",
+            String(S::GreaterEqual) => ">=",
+            Version(C::Equal) => "-veq",
+            Version(C::NotEqual) => "-vne",
+            Version(C::Less) => "-vlt",
+            Version(C::LessEqual) => "-vle",
+            Version(C::Greater) => "-vgt",
+            Version(C::GreaterEqual) => "-vge",
+            Regex => "=~",
+        }
+    }
+}
+
+impl std::fmt::Display for NonIntegerBinaryOperator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl BinaryOperator {
+    /// Returns the spelling of the operator.
+    ///
+    /// For [`StringBinaryOperator::Equal`], this returns `"="`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        use BinaryOperator::*;
+        use Comparison as C;
+        match self {
+            Integer(C::Equal) => "-eq",
+            Integer(C::NotEqual) => "-ne",
+            Integer(C::Less) => "-lt",
+            Integer(C::LessEqual) => "-le",
+            Integer(C::Greater) => "-gt",
+            Integer(C::GreaterEqual) => "-ge",
+            Other(op) => op.as_str(),
+        }
+    }
+}
+
+impl std::fmt::Display for BinaryOperator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -617,6 +729,17 @@ mod tests {
         assert!(Greater.eval(&10, &9));
         assert!(!Greater.eval(&9, &9));
         assert!(GreaterEqual.eval(&9, &9));
+    }
+
+    #[test]
+    fn comparison_eval_unordered() {
+        use Comparison::*;
+        assert!(!Equal.eval(&f64::NAN, &f64::NAN));
+        assert!(NotEqual.eval(&f64::NAN, &f64::NAN));
+        assert!(!Less.eval(&f64::NAN, &1.0));
+        assert!(!LessEqual.eval(&f64::NAN, &1.0));
+        assert!(!Greater.eval(&f64::NAN, &1.0));
+        assert!(!GreaterEqual.eval(&f64::NAN, &1.0));
     }
 
     #[test]

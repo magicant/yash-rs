@@ -31,6 +31,7 @@
         - [Pipelines](language/commands/pipelines.md)
         - [Grouping](language/commands/grouping.md)
         - [Exit status and conditionals](language/commands/exit_status.md)
+        - [Double-bracket commands](language/commands/double_bracket.md)
         - [Pattern-based branching](language/commands/case.md)
         - [Loops](language/commands/loops.md)
         - [Lists and asynchronous commands](language/commands/lists.md)

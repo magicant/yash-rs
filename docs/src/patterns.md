@@ -52,6 +52,8 @@ The following characters have special meanings in patterns:
   foo.bak.1 foo.bak.2 bar.bak.3
   ```
 
+⚠️ Currently, a quoted hyphen between two characters in a bracket expression (such as `[a"-"c]`) is still treated as a range operator rather than a literal `-`.
+
 ### Special elements in brackets
 
 Bracket expressions `[…]` can include special elements:

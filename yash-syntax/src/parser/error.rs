@@ -192,7 +192,20 @@ pub enum SyntaxError {
     /// The unsupported version of function definition syntax is used.
     UnsupportedFunctionDefinitionSyntax,
     /// A `[[ ... ]]` command is used.
+    #[deprecated(since = "0.26.0", note = "this error no longer occurs")]
     UnsupportedDoubleBracketCommand,
+    /// A `[[ ... ]]` command is used while the `portable` option is on.
+    NonPortableDoubleBracketCommand,
+    /// A `[[ ... ]]` command is not closed with `]]`.
+    UnclosedDoubleBracket { opening_location: Location },
+    /// A `[[ ... ]]` command has an empty expression.
+    EmptyDoubleBracket,
+    /// An operand or subexpression is missing in a `[[ ... ]]` command.
+    MissingCondOperand,
+    /// An unexpected token appears in a `[[ ... ]]` command.
+    UnexpectedCondToken,
+    /// A `(` inside a `[[ ... ]]` command is not closed with `)`.
+    UnclosedCondParen { opening_location: Location },
     /// A `namespace` command is used.
     UnsupportedNamespaceCommand,
     /// A `select` command is used.
@@ -400,14 +413,21 @@ impl SyntaxError {
                 "the Unicode escape is incomplete"
             }
             UnicodeEscapeOutOfRange => "the Unicode escape is out of range",
+            #[allow(deprecated, reason = "for backward compatible API")]
+            UnsupportedDoubleBracketCommand => "unsupported syntax",
             UnsupportedFunctionDefinitionSyntax
-            | UnsupportedDoubleBracketCommand
             | UnsupportedNamespaceCommand
             | UnsupportedSelectCommand
             | UnsupportedProcessRedirection => "unsupported syntax",
             UnsupportedArithmeticCommand => "`((` is ambiguous at the start of a command",
             UnsupportedExtendedGlob => "`!(` is ambiguous at the start of a command",
             NonPortableCaseTerminator(_) => "the case terminator is not portable",
+            NonPortableDoubleBracketCommand => "the `[[ ... ]]` command is not portable",
+            UnclosedDoubleBracket { .. } => "the `[[ ... ]]` command is not closed",
+            EmptyDoubleBracket => "the `[[ ... ]]` expression is empty",
+            MissingCondOperand => "missing operand in `[[ ... ]]`",
+            UnexpectedCondToken => "unexpected token in `[[ ... ]]`",
+            UnclosedCondParen { .. } => "unclosed parenthesis in `[[ ... ]]`",
             NonPortableRedirOperator(_) => "the redirection operator is not portable",
             IoTokenAsRedirOperand => {
                 "the redirection operand is missing because the token belongs to the next redirection"
@@ -439,7 +459,8 @@ impl SyntaxError {
             | UnclosedArrayValue { .. }
             | UnclosedSubshell { .. }
             | UnclosedPatternList
-            | UnmatchedParenthesis => "expected `)`",
+            | UnmatchedParenthesis
+            | UnclosedCondParen { .. } => "expected `)`",
             EmptyGrouping
             | EmptySubshell
             | EmptyDoClause
@@ -506,7 +527,13 @@ impl SyntaxError {
             IncompleteLongUnicodeEscape => r"expected a hexadecimal digit after `\U`",
             UnicodeEscapeOutOfRange => "not a valid Unicode scalar value",
             UnsupportedFunctionDefinitionSyntax => "the `function` keyword is not yet supported",
+            #[allow(deprecated, reason = "for backward compatible API")]
             UnsupportedDoubleBracketCommand => "the `[[ ... ]]` command is not yet supported",
+            NonPortableDoubleBracketCommand => "the `[[ ... ]]` command is not specified by POSIX",
+            UnclosedDoubleBracket { .. } => "expected `]]`",
+            EmptyDoubleBracket => "expected a conditional expression",
+            MissingCondOperand => "expected an operand here",
+            UnexpectedCondToken => "unexpected token in conditional expression",
             UnsupportedNamespaceCommand => "the `namespace` command is not yet supported",
             UnsupportedSelectCommand => "the `select` command is not yet supported",
             UnsupportedProcessRedirection => "process redirection is not yet supported",
@@ -562,6 +589,7 @@ impl SyntaxError {
             )],
             UnsupportedArithmeticCommand
             | UnsupportedExtendedGlob
+            | NonPortableDoubleBracketCommand
             | NonPortableCaseTerminator(_)
             | NonPortableRedirOperator(_)
             | IoTokenAsRedirOperand
@@ -590,8 +618,12 @@ impl SyntaxError {
         match self {
             UnclosedParen { opening_location }
             | UnclosedSubshell { opening_location }
-            | UnclosedArrayValue { opening_location } => {
+            | UnclosedArrayValue { opening_location }
+            | UnclosedCondParen { opening_location } => {
                 Some((opening_location, "the opening parenthesis was here"))
+            }
+            UnclosedDoubleBracket { opening_location } => {
+                Some((opening_location, "the `[[` command started here"))
             }
             UnclosedSingleQuote { opening_location }
             | UnclosedDoubleQuote { opening_location }
@@ -846,7 +878,7 @@ mod tests {
         // Errors unrelated to the `portable` option have no footnote.
         assert_eq!(SyntaxError::MissingHereDocDelimiter.footnotes(), []);
         // Unconditionally unsupported syntax is not caused by the option.
-        assert_eq!(SyntaxError::UnsupportedDoubleBracketCommand.footnotes(), []);
+        assert_eq!(SyntaxError::UnsupportedNamespaceCommand.footnotes(), []);
     }
 
     #[test]

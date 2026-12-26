@@ -24,8 +24,9 @@ use thiserror::Error;
 /// Result of evaluating an expression
 ///
 /// TODO: The current implementation only supports integer arithmetic. A future
-/// version may also support floating-point numbers.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+/// version may also support floating-point numbers, in which case `Value` will
+/// no longer implement `Eq` (or `Hash`).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, PartialOrd)]
 #[non_exhaustive]
 pub enum Value {
     Integer(i64),

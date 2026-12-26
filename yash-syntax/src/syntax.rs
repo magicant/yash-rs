@@ -686,7 +686,36 @@ pub enum CompoundCommand {
     },
     /// Case conditional construct
     Case { subject: Word, items: Vec<CaseItem> },
-    // TODO [[ ]]
+    /// Double bracket conditional command (`[[ ... ]]`)
+    DoubleBracket(CondExpr),
+}
+
+/// Expression inside a `[[ ... ]]` conditional command
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CondExpr {
+    /// Single word tested for non-emptiness
+    Word(Word),
+    /// Unary primary expression (for example, `-f file` or `-z str`)
+    Unary {
+        operator: yash_env::test_op::UnaryOperator,
+        operator_location: Location,
+        operand: Word,
+    },
+    /// Binary primary expression (for example, `a = b`, `a -eq b`, or `a < b`)
+    Binary {
+        lhs: Word,
+        operator: yash_env::test_op::BinaryOperator,
+        operator_location: Location,
+        rhs: Word,
+    },
+    /// Logical negation (`! expr`)
+    Not(Box<CondExpr>),
+    /// Logical AND (`lhs && rhs`)
+    And(Box<CondExpr>, Box<CondExpr>),
+    /// Logical OR (`lhs || rhs`)
+    Or(Box<CondExpr>, Box<CondExpr>),
+    /// Parenthesized expression (`( expr )`)
+    Group(Box<CondExpr>),
 }
 
 /// Compound command with redirections
