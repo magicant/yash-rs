@@ -22,7 +22,7 @@
 use super::core::Parser;
 use super::core::Rec;
 use super::core::Result;
-use super::lex::Keyword::{Function, Namespace, OpenBracketBracket, Select};
+use super::lex::Keyword::{Function, Namespace, Select};
 use super::lex::TokenId::Token;
 use super::{Error, SyntaxError};
 use crate::syntax::Command;
@@ -45,11 +45,6 @@ impl Parser<'_, '_> {
                 match next.id {
                     Token(Some(Function)) => {
                         let cause = SyntaxError::UnsupportedFunctionDefinitionSyntax.into();
-                        let location = next.word.location.clone();
-                        Err(Error { cause, location })
-                    }
-                    Token(Some(OpenBracketBracket)) => {
-                        let cause = SyntaxError::UnsupportedDoubleBracketCommand.into();
                         let location = next.word.location.clone();
                         Err(Error { cause, location })
                     }
@@ -144,22 +139,6 @@ mod tests {
         assert_eq!(e.location.code.start_line_number.get(), 1);
         assert_eq!(*e.location.code.source, Source::Unknown);
         assert_eq!(e.location.range, 2..10);
-    }
-
-    #[test]
-    fn parser_command_double_bracket() {
-        let mut lexer = Lexer::with_code(" [[ foo ]]");
-        let mut parser = Parser::new(&mut lexer);
-
-        let e = parser.command().now_or_never().unwrap().unwrap_err();
-        assert_eq!(
-            e.cause,
-            ErrorCause::Syntax(SyntaxError::UnsupportedDoubleBracketCommand)
-        );
-        assert_eq!(*e.location.code.value.borrow(), " [[ foo ]]");
-        assert_eq!(e.location.code.start_line_number.get(), 1);
-        assert_eq!(*e.location.code.source, Source::Unknown);
-        assert_eq!(e.location.range, 1..3);
     }
 
     #[test]
