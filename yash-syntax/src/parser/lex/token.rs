@@ -98,6 +98,73 @@ impl Lexer<'_> {
 
         Ok(Token { word, id, index })
     }
+
+    /// Parses the right-hand side of `=~` inside `[[ ... ]]`.
+    ///
+    /// Unquoted `|`, `(`, and matched `)` are included as part of the word,
+    /// and blanks inside parentheses are preserved. Line continuations are
+    /// removed by the lexer, and tilde expansion is recognized only at the
+    /// start of the assembled word.
+    ///
+    /// Returns `Ok(None)` if no regex word starts at the current position
+    /// (including when the next token is `]]`).
+    pub(crate) async fn cond_regex_word(&mut self) -> Result<Option<Word>> {
+        use crate::syntax::MaybeLiteral as _;
+
+        let index = self.index();
+        let mut units = Vec::new();
+        let mut paren_depth: usize = 0;
+
+        loop {
+            let mut word_lexer = WordLexer {
+                lexer: self,
+                context: WordContext::Word,
+            };
+            while let Some(unit) = word_lexer
+                .word_unit(|c| {
+                    if paren_depth > 0 {
+                        matches!(c, '\n' | '(' | ')')
+                    } else {
+                        is_token_delimiter_char(c)
+                    }
+                })
+                .await?
+            {
+                units.push(unit);
+            }
+
+            match self.peek_char().await? {
+                Some('(') => {
+                    self.consume_char();
+                    paren_depth += 1;
+                    units.push(WordUnit::Unquoted(TextUnit::Literal('(')));
+                }
+                Some(')') if paren_depth > 0 => {
+                    self.consume_char();
+                    paren_depth -= 1;
+                    units.push(WordUnit::Unquoted(TextUnit::Literal(')')));
+                }
+                Some('|') => {
+                    self.consume_char();
+                    units.push(WordUnit::Unquoted(TextUnit::Literal('|')));
+                }
+                _ => break,
+            }
+        }
+
+        if units.is_empty() {
+            return Ok(None);
+        }
+
+        let location = self.location_range(index..self.index());
+        let mut word = Word { units, location };
+        if paren_depth == 0 && word.to_string_if_literal().as_deref() == Some("]]") {
+            self.rewind(index);
+            return Ok(None);
+        }
+        word.parse_tilde_front();
+        Ok(Some(word))
+    }
 }
 
 #[cfg(test)]
@@ -318,5 +385,73 @@ mod tests {
         assert_eq!(t.word.location.range, 4..4);
         assert_eq!(t.id, TokenId::EndOfInput);
         assert_eq!(t.index, 4);
+    }
+
+    #[test]
+    fn cond_regex_word_empty_and_closing_bracket() {
+        let mut lexer = Lexer::with_code("");
+        assert_eq!(lexer.cond_regex_word().now_or_never().unwrap(), Ok(None));
+
+        let mut lexer = Lexer::with_code("]]");
+        assert_eq!(lexer.cond_regex_word().now_or_never().unwrap(), Ok(None));
+        assert_eq!(lexer.peek_char().now_or_never().unwrap(), Ok(Some(']')));
+    }
+
+    #[test]
+    fn cond_regex_word_alternation_and_grouping() {
+        for (input, expected) in [
+            ("a|b ", "a|b"),
+            ("a|| ", "a||"),
+            ("||a ", "||a"),
+            (r"( ( \( ) ) ", r"( ( \( ) )"),
+            ("(a))", "(a)"),
+        ] {
+            let mut lexer = Lexer::with_code(input);
+            let word = lexer
+                .cond_regex_word()
+                .now_or_never()
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(word.to_string(), expected, "for input {input:?}");
+        }
+    }
+
+    #[test]
+    fn cond_regex_word_skips_line_continuation() {
+        let mut lexer = Lexer::with_code("(\\\na)");
+        let word = lexer
+            .cond_regex_word()
+            .now_or_never()
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(word.to_string(), "(a)");
+    }
+
+    #[test]
+    fn cond_regex_word_recognizes_leading_tilde_only() {
+        let mut lexer = Lexer::with_code("~");
+        let word = lexer
+            .cond_regex_word()
+            .now_or_never()
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(word.units.as_slice(), [WordUnit::Tilde { .. }]));
+
+        let mut lexer = Lexer::with_code("(~)");
+        let word = lexer
+            .cond_regex_word()
+            .now_or_never()
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(word.to_string(), "(~)");
+        assert!(
+            word.units
+                .iter()
+                .all(|unit| !matches!(unit, WordUnit::Tilde { .. }))
+        );
     }
 }

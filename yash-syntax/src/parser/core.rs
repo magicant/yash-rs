@@ -292,6 +292,40 @@ impl<'a, 'b> Parser<'a, 'b> {
         self.token.take().unwrap()
     }
 
+    /// Consumes a token inside `[[ ... ]]`, combining `<` or `>` with an
+    /// immediately following `=` into `<=` or `>=`.
+    pub(super) async fn take_cond_token(&mut self) -> Result<Token> {
+        use super::lex::Operator::{Greater, Less};
+        use super::lex::TokenId::Operator;
+        use crate::syntax::{TextUnit, WordUnit};
+
+        let mut token = self.take_token_raw().await?;
+        if matches!(token.id, Operator(Less | Greater))
+            && self.lexer.peek_char().await? == Some('=')
+        {
+            self.lexer.consume_char();
+            token
+                .word
+                .units
+                .push(WordUnit::Unquoted(TextUnit::Literal('=')));
+            token.word.location = self.lexer.location_range(token.index..self.lexer.index());
+        }
+        Ok(token)
+    }
+
+    /// Consumes the right-hand side of `=~` inside `[[ ... ]]`.
+    ///
+    /// Callers must ensure there is no pending peeked token (`self.token` is
+    /// `None`) before calling this method.
+    pub(super) async fn take_cond_regex_word(&mut self) -> Result<Option<Word>> {
+        debug_assert!(
+            self.token.is_none(),
+            "pending token should be consumed before reading regex word"
+        );
+        self.lexer.skip_blanks_and_comment().await?;
+        self.lexer.cond_regex_word().await
+    }
+
     /// Performs alias substitution on a token that has just been
     /// [taken](Self::take_token_raw).
     fn substitute_alias(&mut self, token: Token, is_command_name: bool) -> Rec<Token> {
