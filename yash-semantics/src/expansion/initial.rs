@@ -79,6 +79,7 @@ mod tilde;
 mod word;
 
 pub use arith::ArithError;
+pub(crate) use arith::evaluate_value;
 pub use param::NonassignableError;
 pub use param::Vacancy;
 pub use param::VacantError;
