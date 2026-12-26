@@ -18,7 +18,7 @@
 
 use super::Result;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Trait for getting the current time
 pub trait Clock {
@@ -93,19 +93,17 @@ impl Timespec {
 
 /// Set of consumed CPU time statistics
 ///
-/// This structure contains four CPU time values, all in seconds.
-///
 /// This structure is returned by [`Times::times`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct CpuTimes {
     /// User CPU time consumed by the current process
-    pub self_user: f64,
+    pub self_user: Duration,
     /// System CPU time consumed by the current process
-    pub self_system: f64,
+    pub self_system: Duration,
     /// User CPU time consumed by the children of the current process
-    pub children_user: f64,
+    pub children_user: Duration,
     /// System CPU time consumed by the children of the current process
-    pub children_system: f64,
+    pub children_system: Duration,
 }
 
 /// Trait for getting consumed CPU time statistics
