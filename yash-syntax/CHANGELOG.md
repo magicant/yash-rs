@@ -15,6 +15,20 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 ## [0.26.0] - Unreleased
 
+### Added
+
+- `syntax::CondExpr`, `syntax::CompoundCommand::DoubleBracket`, and
+  `parser::Parser::double_bracket`, which represent and parse the `[[ ... ]]`
+  conditional command.
+- `parser::SyntaxError` variants for the `[[ ... ]]` command:
+  `NonPortableDoubleBracketCommand`, `UnclosedDoubleBracket`,
+  `EmptyDoubleBracket`, `MissingCondOperand`, `UnexpectedCondToken`, and
+  `UnclosedCondParen`.
+
+### Deprecated
+
+- `parser::SyntaxError::UnsupportedDoubleBracketCommand` (no longer occurs).
+
 ### Changed
 
 - Public dependency versions:

@@ -316,6 +316,26 @@ impl fmt::Display for CompoundCommand {
                 }
                 f.write_str("esac")
             }
+            DoubleBracket(expr) => write!(f, "[[ {expr} ]]"),
+        }
+    }
+}
+
+impl fmt::Display for CondExpr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use CondExpr::*;
+        match self {
+            Word(word) => word.fmt(f),
+            Unary {
+                operator, operand, ..
+            } => write!(f, "{operator} {operand}"),
+            Binary {
+                lhs, operator, rhs, ..
+            } => write!(f, "{lhs} {operator} {rhs}"),
+            Not(expr) => write!(f, "! {expr}"),
+            And(lhs, rhs) => write!(f, "{lhs} && {rhs}"),
+            Or(lhs, rhs) => write!(f, "{lhs} || {rhs}"),
+            Group(expr) => write!(f, "( {expr} )"),
         }
     }
 }

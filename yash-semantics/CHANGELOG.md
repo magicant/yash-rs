@@ -15,9 +15,17 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 ## [0.22.0] - Unreleased
 
+### Added
+
+- Execution semantics for `yash_syntax::syntax::CompoundCommand::DoubleBracket`
+  (`[[ ... ]]`).
+
 ### Changed
 
+- `Runtime` now additionally requires `yash_env::system::Access`,
+  `yash_env::system::GetUid`, and `yash_env::system::regex::Match`.
 - Public dependency versions:
+    - yash-arith 0.3.0 → 0.3.1
     - yash-env 0.17.0 → 0.18.0
     - yash-syntax 0.25.0 → 0.26.0
 

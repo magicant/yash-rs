@@ -61,7 +61,6 @@ A [simple command](simple.md) runs a utility or function, or assigns values to [
 - [For loops](loops.md#for-loops): Iterate over a list, running commands for each item.
 - [While loops](loops.md#while-and-until-loops): Repeat commands while a condition is true.
 - [Until loops](loops.md#while-and-until-loops): Repeat commands until a condition becomes true.
-
-<!-- TODO: Double bracket command -->
+- [Double-bracket commands](double_bracket.md): Evaluate conditional expressions with syntax-level operators, pattern matching, and arithmetic integer comparisons.
 
 A [function definition](../functions.md#defining-functions) creates a reusable block of code that can be invoked by name.

@@ -5,8 +5,8 @@ Some words have special meaning in shell syntax. These **reserved words** must b
 - `!` – [Negation](../commands/pipelines.md#negation)
 - `{` – Start of a [grouping](../commands/grouping.md#braces)
 - `}` – End of a [grouping](../commands/grouping.md#braces)
-- `[[` – Start of a double bracket command
-- `]]` – End of a double bracket command (since 3.3.0)
+- `[[` – Start of a [double-bracket command](../commands/double_bracket.md)
+- `]]` – End of a [double-bracket command](../commands/double_bracket.md) (since 3.3.0)
 - `case` – [Case command](../commands/case.md)
 - `do` – Start of a loop or conditional block
 - `done` – End of a loop or conditional block
@@ -24,7 +24,7 @@ Some words have special meaning in shell syntax. These **reserved words** must b
 - `until` – [Until loop](../commands/loops.md#while-and-until-loops)
 - `while` – [While loop](../commands/loops.md#while-and-until-loops)
 
-The reserved words `[[`, `]]`, `function`, `namespace`, and `select` are recognized but not yet implemented. Using these reserved words will result in a syntax error.
+The reserved words `function`, `namespace`, and `select` are recognized but not yet implemented. Using these reserved words will result in a syntax error.
 
 Additionally, the POSIX standard allows for the following optional reserved words:
 
