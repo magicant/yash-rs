@@ -36,10 +36,12 @@ A _private dependency_ is used internally and not visible to downstream users.
   delegate the trait to the inner system.
 - The `test_op` module defines the operators of the primary expressions of
   the `test` built-in and the `[[ ... ]]` compound command. `UnaryOperator`
-  and `BinaryOperator` parse an operator from its spelling, and each kind
+  and `BinaryOperator` parse an operator from its spelling, and they (along
+  with `NonIntegerBinaryOperator`) implement `as_str` and `Display`. Each kind
   of operator has its own evaluation function, such as
-  `FileUnaryOperator::eval` and `compare_versions`. `evaluate_unary` and
-  `evaluate_binary` dispatch an operator to the function for its kind.
+  `FileUnaryOperator::eval`, `Comparison::eval` (accepting any `PartialOrd`),
+  and `compare_versions`. `evaluate_unary` and `evaluate_binary` dispatch an
+  operator to the function for its kind.
 - `VirtualSystem` implements `regex::Match` by calling the matcher in the new
   `SystemState::regex_matcher` field, which tests can set to any implementor
   of the new `system::r#virtual::RegexMatcher` trait.
