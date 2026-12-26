@@ -20,10 +20,12 @@ use std::fmt::Debug;
 use yash_env::job::{RunBlocking, RunUnblocking};
 use yash_env::subshell::BlockSignals;
 use yash_env::system::concurrency::{ReadAll, Select, WaitForSignals, WriteAll};
+use yash_env::system::regex;
 use yash_env::system::resource::SetRlimit;
 use yash_env::system::{
-    Clock, Close, Dup, Exec, Exit, Fcntl, Fork, Fstat, GetPid, GetPw, IsExecutableFile, Isatty,
-    Open, Pipe, Read, Seek, SendSignal, SetPgid, ShellPath, TcSetPgrp, Wait,
+    Access, Clock, Close, Dup, Exec, Exit, Fcntl, Fork, Fstat, GetPid, GetPw, GetUid,
+    IsExecutableFile, Isatty, Open, Pipe, Read, Seek, SendSignal, SetPgid, ShellPath, TcSetPgrp,
+    Wait,
 };
 use yash_env::trap::SignalSystem;
 
@@ -36,7 +38,8 @@ use yash_env::trap::SignalSystem;
 /// implementation. Therefore, this trait serves as a convenient shorthand to
 /// express the required capabilities.
 pub trait Runtime:
-    BlockSignals
+    Access
+    + BlockSignals
     + Clock
     + Clone
     + Close
@@ -49,6 +52,7 @@ pub trait Runtime:
     + Fstat
     + GetPid
     + GetPw
+    + GetUid
     + IsExecutableFile
     + Isatty
     + Open
@@ -68,13 +72,15 @@ pub trait Runtime:
     + Wait
     + WaitForSignals
     + WriteAll
+    + regex::Match
 {
 }
 
 /// Any type automatically implements `Runtime` if it implements all the
 /// supertraits of `Runtime`.
 impl<S> Runtime for S where
-    S: BlockSignals
+    S: Access
+        + BlockSignals
         + Clock
         + Clone
         + Close
@@ -87,6 +93,7 @@ impl<S> Runtime for S where
         + Fstat
         + GetPid
         + GetPw
+        + GetUid
         + IsExecutableFile
         + Isatty
         + Open
@@ -106,5 +113,6 @@ impl<S> Runtime for S where
         + Wait
         + WaitForSignals
         + WriteAll
+        + regex::Match
 {
 }

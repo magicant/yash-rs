@@ -92,7 +92,7 @@ For `=~`, the regular expression is a POSIX extended regular expression interpre
 | `INTEGER1 -gt INTEGER2` | *integer1* is greater than *integer2* |
 | `INTEGER1 -ge INTEGER2` | *integer1* is greater than or equal to *integer2* |
 
-The operands are decimal integers optionally preceded by `+` or `-`, in the range of 64-bit signed integers. Leading zeros do not make an octal number: `010` is ten.
+The operands are decimal integers optionally preceded by `+` or `-`, in the range of 64-bit signed integers. Leading zeros do not make an octal number: `010` is ten. By contrast, the [`[[ ... ]]` command](../language/commands/double_bracket.md#primary-expressions) evaluates integer comparison operands as [arithmetic expressions](../arithmetic.md).
 
 ### Version number operators
 

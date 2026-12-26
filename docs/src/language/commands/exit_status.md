@@ -63,7 +63,16 @@ $ while [ "$i" -le 3 ]; do echo "$i"; i=$((i + 1)); done
 $ test -f /nonexistent/file || echo "no such file"
 no such file
 ```
-<!-- TODO: ## The double bracket command -->
+
+## The double-bracket command
+
+(Since 3.9.0) The [double-bracket command](double_bracket.md) (`[[ ... ]]`) evaluates a conditional expression as a compound command rather than a utility. Because its operators are recognized during parsing, you can use `&&`, `||`, `<`, `>`, and unquoted patterns directly without word splitting or pathname expansion:
+
+```shell
+$ name=foobar
+$ [[ $name == foo* && 1+1 -eq 2 ]] && echo matched
+matched
+```
 
 ## Inverting exit status
 

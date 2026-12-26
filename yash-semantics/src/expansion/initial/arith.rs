@@ -267,6 +267,44 @@ impl<S> yash_arith::Env for VarEnv<'_, S> {
     }
 }
 
+/// Evaluates a string as a shell arithmetic expression.
+pub(crate) fn evaluate_value<S>(
+    env: &mut yash_env::Env<S>,
+    expression: &str,
+    location: &Location,
+) -> Result<yash_arith::Value, Error> {
+    let mut config = Config::new();
+    config.portable = env.options.get(Portable) == On;
+    let result = eval_with_config(
+        expression,
+        &mut VarEnv {
+            env,
+            expression,
+            expansion_location: location,
+        },
+        config,
+    );
+
+    result.map_err(|error| {
+        let code = Rc::new(Code {
+            value: expression.to_owned().into(),
+            start_line_number: 1.try_into().unwrap(),
+            source: Source::Arith {
+                original: location.clone(),
+            }
+            .into(),
+        });
+        let cause = convert_error_cause(error.cause, &code);
+        Error {
+            cause,
+            location: Location {
+                code,
+                range: error.location,
+            },
+        }
+    })
+}
+
 pub async fn expand<S: Runtime + 'static>(
     text: &Text,
     location: &Location,
@@ -277,51 +315,17 @@ pub async fn expand<S: Runtime + 'static>(
         env.last_command_subst_exit_status = exit_status;
     }
 
-    let mut config = Config::new();
-    config.portable = env.inner.options.get(Portable) == On;
-    let result = eval_with_config(
-        &expression,
-        &mut VarEnv {
-            env: env.inner,
-            expression: &expression,
-            expansion_location: location,
-        },
-        config,
-    );
-
-    match result {
-        Ok(value) => {
-            let value = value.to_string();
-            let chars = value
-                .chars()
-                .map(|c| AttrChar {
-                    value: c,
-                    origin: Origin::SoftExpansion,
-                    is_quoted: false,
-                    is_quoting: false,
-                })
-                .collect();
-            Ok(Phrase::Field(chars))
-        }
-        Err(error) => {
-            let code = Rc::new(Code {
-                value: expression.into(),
-                start_line_number: 1.try_into().unwrap(),
-                source: Source::Arith {
-                    original: location.clone(),
-                }
-                .into(),
-            });
-            let cause = convert_error_cause(error.cause, &code);
-            Err(Error {
-                cause,
-                location: Location {
-                    code,
-                    range: error.location,
-                },
-            })
-        }
-    }
+    let value = evaluate_value(env.inner, &expression, location)?.to_string();
+    let chars = value
+        .chars()
+        .map(|c| AttrChar {
+            value: c,
+            origin: Origin::SoftExpansion,
+            is_quoted: false,
+            is_quoting: false,
+        })
+        .collect();
+    Ok(Phrase::Field(chars))
 }
 
 #[cfg(test)]

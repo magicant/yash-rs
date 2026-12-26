@@ -53,6 +53,7 @@ async fn evaluate_condition<S: Runtime + 'static>(
 }
 
 mod case;
+mod double_bracket;
 mod for_loop;
 mod r#if;
 mod subshell;
@@ -145,6 +146,7 @@ impl<S: Runtime + 'static> Command<S> for syntax::CompoundCommand {
                 r#else,
             } => r#if::execute(env, condition, body, elifs, r#else).await,
             Case { subject, items } => case::execute(env, subject, items).await,
+            DoubleBracket(expr) => double_bracket::execute(env, expr).await,
         }
     }
 }
