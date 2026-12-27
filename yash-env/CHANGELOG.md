@@ -57,8 +57,11 @@ A _private dependency_ is used internally and not visible to downstream users.
   group IDs of the current process.
 - On Redox, `RealSystem::is_executable_file` now checks the permission with the
   effective IDs rather than the real IDs.
+- `RealSystem::confstr_path` now returns the standard path on Android,
+  DragonFly BSD, Emscripten, FreeBSD, Haiku, the Hurd, illumos, NetBSD, OpenBSD,
+  Redox, Solaris, and visionOS instead of failing with `Errno::ENOSYS`.
 - Private dependency versions:
-    - libc 0.2.171 → 0.2.187
+    - libc 0.2.171 → 0.2.192
 
 ### Fixed
 

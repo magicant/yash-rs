@@ -1103,15 +1103,24 @@ impl GetPw for RealSystem {
 }
 
 impl Sysconf for RealSystem {
+    /// Returns the standard `$PATH` value.
+    ///
+    /// On platforms where the `libc` crate does not define `_CS_PATH`, this
+    /// function returns the value of the `_PATH_DEFPATH` constant instead. If
+    /// that is not defined either, the result is `Err(Errno::ENOSYS)`.
     fn confstr_path(&self) -> Result<UnixString> {
-        // TODO Support other platforms
         cfg_select! {
             any(
+                target_os = "dragonfly",
+                target_os = "freebsd",
+                target_os = "hurd",
+                target_os = "illumos",
                 target_os = "linux",
-                target_os = "macos",
-                target_os = "ios",
-                target_os = "tvos",
-                target_os = "watchos"
+                target_os = "netbsd",
+                target_os = "openbsd",
+                target_os = "redox",
+                target_os = "solaris",
+                target_vendor = "apple",
             ) => {
                 unsafe {
                     let size = libc::confstr(libc::_CS_PATH, std::ptr::null_mut(), 0);
@@ -1127,11 +1136,21 @@ impl Sysconf for RealSystem {
                     if final_size > size {
                         return Err(Errno::ERANGE);
                     }
-                    buffer.set_len(final_size - 1); // The last byte is a null terminator.
+                    // The length must not be computed from `final_size` because
+                    // `confstr` on NetBSD returns a size that is too large by one.
+                    let len = CStr::from_ptr(buffer.as_ptr().cast()).count_bytes();
+                    buffer.set_len(len);
                     Ok(UnixString::from_vec(buffer))
                 }
             }
 
+            any(target_os = "android", target_os = "emscripten", target_os = "haiku") => {
+                // SAFETY: `_PATH_DEFPATH` points to a static null-terminated string.
+                let path = unsafe { CStr::from_ptr(libc::_PATH_DEFPATH) };
+                Ok(UnixString::from_vec(path.to_bytes().to_vec()))
+            }
+
+            // TODO Support other platforms
             _ => Err(Errno::ENOSYS),
         }
     }
@@ -1278,6 +1297,20 @@ mod tests {
         let mtime = Timespec::new(metadata.mtime(), metadata.mtime_nsec() as u32);
         assert_eq!(stat.atime(), atime);
         assert_eq!(stat.mtime(), mtime);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn real_system_confstr_path() {
+        let system = unsafe { RealSystem::new() };
+        let path = system.confstr_path().unwrap();
+        // The other directories in the path depend on the distribution.
+        assert!(
+            path.as_bytes()
+                .split(|b| *b == b':')
+                .any(|dir| dir == b"/usr/bin"),
+            "path = {path:?}"
+        );
     }
 
     // This test depends on static variables.
