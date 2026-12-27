@@ -69,6 +69,8 @@ A _private dependency_ is used internally and not visible to downstream users.
   `RTPRIO`, `RTTIME`, and `SIGPENDING`.
 - On visionOS, `RealSystem` now supports the resources `MEMLOCK`, `NPROC`, and
   `RSS`.
+- `RealSystem` now supports the resources `MEMLOCK`, `NPROC`, `RSS`, and `SBSIZE`
+  on the Hurd, and `NICE` on Emscripten.
 - Private dependency versions:
     - libc 0.2.171 → 0.2.192
 
@@ -77,9 +79,9 @@ A _private dependency_ is used internally and not visible to downstream users.
 - `VirtualSystem` and `system::r#virtual::FileSystem::get` now reject an empty
   pathname (and a symbolic link with an empty target) with `Errno::ENOENT`
   instead of resolving it to the current or root directory.
-- The crate no longer fails to compile for AIX, Android, OpenBSD, Redox,
-  Linux on 64-bit MIPS Release 6, and platforms where `off_t` is 32 bits wide,
-  such as 32-bit Linux with glibc.
+- The crate no longer fails to compile for AIX, Android, Cygwin, OpenBSD, QNX,
+  Redox, Linux on 64-bit MIPS Release 6, and platforms where `off_t` is 32 bits
+  wide, such as 32-bit Linux with glibc.
 
 ## [0.17.3] - 2026-11-22
 
