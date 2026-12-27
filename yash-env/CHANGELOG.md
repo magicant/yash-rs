@@ -62,6 +62,11 @@ A _private dependency_ is used internally and not visible to downstream users.
   Redox, Solaris, and visionOS instead of failing with `Errno::ENOSYS`.
 - `RealSystem` now supports real-time signals on illumos, Redox, and Solaris, and
   `SIGEMT` on Linux for MIPS and SPARC.
+- On Redox, `RealSystem` now supports `OpenFlag::NoCtty`, `OpenFlag::Sync`, and
+  the resources `AS`, `LOCKS`, `MEMLOCK`, `MSGQUEUE`, `NICE`, `NPROC`, `RSS`,
+  `RTPRIO`, `RTTIME`, and `SIGPENDING`.
+- On visionOS, `RealSystem` now supports the resources `MEMLOCK`, `NPROC`, and
+  `RSS`.
 - Private dependency versions:
     - libc 0.2.171 → 0.2.192
 
