@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Haiku, the Hurd, illumos, NetBSD, and Solaris.
 - The shell now recognizes the real-time signals, such as `RTMIN` and `RTMAX`, on
   illumos and Solaris, and the `EMT` signal on Linux for MIPS and SPARC.
+- The shell now recognizes the `IO` signal on macOS, the BSDs, and the Hurd, and
+  the `CLD`, `LOST`, and `POLL` signals on the Hurd.
 
 ## [3.8.0] - 2026-11-28
 

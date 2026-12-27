@@ -642,6 +642,7 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "solaris",
     ))]
@@ -649,6 +650,7 @@ impl Signals for RealSystem {
     #[cfg(not(any(
         target_os = "aix",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "solaris",
     )))]
@@ -719,32 +721,46 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "dragonfly",
         target_os = "emscripten",
+        target_os = "freebsd",
         target_os = "fuchsia",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
+        target_os = "netbsd",
         target_os = "nto",
+        target_os = "openbsd",
+        target_os = "redox",
         target_os = "solaris",
+        target_vendor = "apple",
     ))]
     const SIGIO: Option<signal::Number> = Some(to_signal_number(libc::SIGIO));
     #[cfg(not(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "dragonfly",
         target_os = "emscripten",
+        target_os = "freebsd",
         target_os = "fuchsia",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
+        target_os = "netbsd",
         target_os = "nto",
+        target_os = "openbsd",
+        target_os = "redox",
         target_os = "solaris",
+        target_vendor = "apple",
     )))]
     const SIGIO: Option<signal::Number> = None;
     const SIGIOT: signal::Number = to_signal_number(libc::SIGIOT);
     const SIGKILL: signal::Number = to_signal_number(libc::SIGKILL);
-    #[cfg(target_os = "horizon")]
+    #[cfg(any(target_os = "horizon", target_os = "hurd"))]
     const SIGLOST: Option<signal::Number> = Some(to_signal_number(libc::SIGLOST));
-    #[cfg(not(target_os = "horizon"))]
+    #[cfg(not(any(target_os = "horizon", target_os = "hurd")))]
     const SIGLOST: Option<signal::Number> = None;
     const SIGPIPE: signal::Number = to_signal_number(libc::SIGPIPE);
     #[cfg(any(
@@ -754,6 +770,7 @@ impl Signals for RealSystem {
         target_os = "fuchsia",
         target_os = "haiku",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
         target_os = "nto",
@@ -767,6 +784,7 @@ impl Signals for RealSystem {
         target_os = "fuchsia",
         target_os = "haiku",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
         target_os = "nto",
@@ -806,6 +824,7 @@ impl Signals for RealSystem {
             target_os = "emscripten",
             target_os = "fuchsia",
             target_os = "linux",
+            target_os = "redox",
         ),
         not(any(
             target_arch = "mips",
@@ -823,6 +842,7 @@ impl Signals for RealSystem {
             target_os = "emscripten",
             target_os = "fuchsia",
             target_os = "linux",
+            target_os = "redox",
         ),
         not(any(
             target_arch = "mips",

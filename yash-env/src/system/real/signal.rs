@@ -45,6 +45,9 @@ pub fn rt_range() -> RangeInclusive<RawNumber> {
             target_os = "solaris",
         ) => libc::SIGRTMIN()..=libc::SIGRTMAX(),
 
+        // The Hurd is not listed above because it has no real-time signals
+        // though `SIGRTMIN` and `SIGRTMAX` are defined. Both are equal to
+        // `SIGLOST` there.
         _ => {
             #[allow(clippy::reversed_empty_ranges, reason = "false positive")]
             { 0..=-1 }

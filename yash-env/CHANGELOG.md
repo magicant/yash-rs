@@ -60,8 +60,10 @@ A _private dependency_ is used internally and not visible to downstream users.
 - `RealSystem::confstr_path` now returns the standard path on Android,
   DragonFly BSD, Emscripten, FreeBSD, Haiku, the Hurd, illumos, NetBSD, OpenBSD,
   Redox, Solaris, and visionOS instead of failing with `Errno::ENOSYS`.
-- `RealSystem` now supports real-time signals on illumos, Redox, and Solaris, and
-  `SIGEMT` on Linux for MIPS and SPARC.
+- `RealSystem` now supports real-time signals on illumos, Redox, and Solaris,
+  `SIGEMT` on Linux for MIPS and SPARC, `SIGIO` on Apple platforms, the BSDs, the
+  Hurd, and Redox, `SIGCLD`, `SIGLOST`, and `SIGPOLL` on the Hurd, and
+  `SIGSTKFLT` on Redox.
 - On Redox, `RealSystem` now supports `OpenFlag::NoCtty`, `OpenFlag::Sync`, and
   the resources `AS`, `LOCKS`, `MEMLOCK`, `MSGQUEUE`, `NICE`, `NPROC`, `RSS`,
   `RTPRIO`, `RTTIME`, and `SIGPENDING`.
