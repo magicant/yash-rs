@@ -499,14 +499,16 @@ impl Write for RealSystem {
 
 impl Seek for RealSystem {
     fn lseek(&self, fd: Fd, position: SeekFrom) -> Result<u64> {
+        #[allow(
+            clippy::useless_conversion,
+            reason = "the size of off_t varies across platforms"
+        )]
         let (offset, whence) = match position {
-            SeekFrom::Start(offset) => {
-                let offset = offset.try_into().map_err(|_| Errno::EOVERFLOW)?;
-                (offset, libc::SEEK_SET)
-            }
-            SeekFrom::End(offset) => (offset, libc::SEEK_END),
-            SeekFrom::Current(offset) => (offset, libc::SEEK_CUR),
+            SeekFrom::Start(offset) => (offset.try_into().ok(), libc::SEEK_SET),
+            SeekFrom::End(offset) => (offset.try_into().ok(), libc::SEEK_END),
+            SeekFrom::Current(offset) => (offset.try_into().ok(), libc::SEEK_CUR),
         };
+        let offset = offset.ok_or(Errno::EOVERFLOW)?;
         let new_offset = unsafe { libc::lseek(fd.0, offset, whence) }.errno_if_m1()?;
         Ok(new_offset.try_into().unwrap())
     }
