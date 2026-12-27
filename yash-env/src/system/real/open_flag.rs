@@ -51,16 +51,13 @@ impl OpenFlag {
             Self::Create => Some(libc::O_CREAT),
             Self::Directory => Some(libc::O_DIRECTORY),
             Self::Exclusive => Some(libc::O_EXCL),
-            #[cfg(not(any(target_env = "newlib", target_os = "redox")))]
+            #[cfg(not(target_env = "newlib"))]
             Self::NoCtty => Some(libc::O_NOCTTY),
-            #[cfg(any(target_env = "newlib", target_os = "redox"))]
+            #[cfg(target_env = "newlib")]
             Self::NoCtty => None,
             Self::NoFollow => Some(libc::O_NOFOLLOW),
             Self::NonBlock => Some(libc::O_NONBLOCK),
-            #[cfg(not(target_os = "redox"))]
             Self::Sync => Some(libc::O_SYNC),
-            #[cfg(target_os = "redox")]
-            Self::Sync => None,
             Self::Truncate => Some(libc::O_TRUNC),
         }
     }

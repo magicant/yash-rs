@@ -33,11 +33,16 @@ pub fn rt_range() -> RangeInclusive<RawNumber> {
     cfg_select! {
         target_os = "aix" => libc::SIGRTMIN..=libc::SIGRTMAX,
 
+        // The constants are of type `usize` on Redox.
+        target_os = "redox" => libc::SIGRTMIN as RawNumber..=libc::SIGRTMAX as RawNumber,
+
         any(
             target_os = "android",
             target_os = "emscripten",
+            target_os = "illumos",
             target_os = "l4re",
             target_os = "linux",
+            target_os = "solaris",
         ) => libc::SIGRTMIN()..=libc::SIGRTMAX(),
 
         _ => {
@@ -133,23 +138,11 @@ impl Disposition {
             (&raw mut (*sa_ptr).sa_flags).write(0);
             libc::sigemptyset(&raw mut (*sa_ptr).sa_mask);
 
-            cfg_select! {
-                target_os = "aix" => {
-                    #[allow(
-                        clippy::useless_transmute,
-                        reason = "the type of __su_sigaction may vary across platforms"
-                    )]
-                    (&raw mut (*sa_ptr).sa_union.__su_sigaction).write(std::mem::transmute(handler));
-                }
-
-                _ => {
-                    #[allow(
-                        clippy::useless_transmute,
-                        reason = "the type of sa_sigaction may vary across platforms"
-                    )]
-                    (&raw mut (*sa_ptr).sa_sigaction).write(std::mem::transmute(handler));
-                }
-            }
+            #[allow(
+                clippy::useless_transmute,
+                reason = "the type of sa_sigaction may vary across platforms"
+            )]
+            (&raw mut (*sa_ptr).sa_sigaction).write(std::mem::transmute(handler));
         }
         sa
     }
@@ -157,16 +150,11 @@ impl Disposition {
     /// Converts the `sigaction` to the signal disposition for the real system.
     pub(super) unsafe fn from_sigaction(sa: &MaybeUninit<libc::sigaction>) -> Self {
         unsafe {
-            let handler = cfg_select! {
-                target_os = "aix" => (*sa.as_ptr()).sa_union.__su_sigaction,
-                _ => (*sa.as_ptr()).sa_sigaction,
-            };
-
             #[allow(
                 clippy::useless_transmute,
-                reason = "the type of handler may vary across platforms"
+                reason = "the type of sa_sigaction may vary across platforms"
             )]
-            match std::mem::transmute(handler) {
+            match std::mem::transmute((*sa.as_ptr()).sa_sigaction) {
                 libc::SIG_DFL => Self::Default,
                 libc::SIG_IGN => Self::Ignore,
                 _ => Self::Catch,
