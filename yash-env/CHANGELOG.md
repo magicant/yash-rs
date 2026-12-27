@@ -48,6 +48,8 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 ### Changed
 
+- The fields of `system::CpuTimes` now have type `std::time::Duration` instead
+  of `f64`, and `CpuTimes` now implements `Eq` and `Hash`.
 - The `system::Stat` trait now requires the `atime` and `mtime` methods.
 - `system::r#virtual::Inode::default` now returns a file owned by user ID 1 and
   group ID 1, the default IDs of a virtual process.

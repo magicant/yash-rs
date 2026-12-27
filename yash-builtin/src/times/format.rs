@@ -16,25 +16,27 @@
 
 //! Formatting the result of the times built-in
 
+use std::time::Duration;
 use yash_env::system::CpuTimes;
 
 /// Formats a single time.
-fn format_one_time<W>(seconds: f64, result: &mut W) -> std::fmt::Result
+fn format_one_time<W>(duration: Duration, result: &mut W) -> std::fmt::Result
 where
     W: std::fmt::Write,
 {
-    // Make sure the seconds are rounded to 6 decimal places. Without this, the
-    // result may be something like "0m60.000000s" instead of "1m0.000000s".
-    let seconds = (seconds * 1000000.0).round() / 1000000.0;
-
-    let minutes = seconds.div_euclid(60.0);
-    let sub_minute_seconds = seconds.rem_euclid(60.0);
-    write!(result, "{minutes:.0}m{sub_minute_seconds:.6}s")
+    // Round to the nearest microsecond so that e.g. 59.9999999s formats as
+    // "1m0.000000s" rather than "0m60.000000s".
+    let rounded = duration.saturating_add(Duration::from_nanos(500));
+    let total_secs = rounded.as_secs();
+    let minutes = total_secs / 60;
+    let secs = total_secs % 60;
+    let micros = rounded.subsec_micros();
+    write!(result, "{minutes}m{secs}.{micros:06}s")
 }
 
 /// Formats the result of the times built-in.
 ///
-/// This function takes a `Times` structure and returns a string that is to be
+/// This function takes a `CpuTimes` structure and returns a string that is to be
 /// printed to the standard output. See the
 /// [parent module documentation](crate::times) for the format.
 pub fn format(times: &CpuTimes) -> String {
@@ -60,56 +62,56 @@ mod tests {
     #[test]
     fn format_one_time_zero() {
         let mut result = String::new();
-        format_one_time(0.0, &mut result).unwrap();
+        format_one_time(Duration::ZERO, &mut result).unwrap();
         assert_eq!(result, "0m0.000000s");
     }
 
     #[test]
     fn format_one_time_less_than_one_second() {
         let mut result = String::new();
-        format_one_time(0.5, &mut result).unwrap();
+        format_one_time(Duration::from_millis(500), &mut result).unwrap();
         assert_eq!(result, "0m0.500000s");
     }
 
     #[test]
     fn format_one_time_one_second() {
         let mut result = String::new();
-        format_one_time(1.0, &mut result).unwrap();
+        format_one_time(Duration::from_secs(1), &mut result).unwrap();
         assert_eq!(result, "0m1.000000s");
     }
 
     #[test]
     fn format_one_time_more_than_one_second() {
         let mut result = String::new();
-        format_one_time(12.25, &mut result).unwrap();
+        format_one_time(Duration::from_millis(12_250), &mut result).unwrap();
         assert_eq!(result, "0m12.250000s");
     }
 
     #[test]
     fn format_one_time_more_than_one_minute() {
         let mut result = String::new();
-        format_one_time(1234.50, &mut result).unwrap();
+        format_one_time(Duration::from_millis(1_234_500), &mut result).unwrap();
         assert_eq!(result, "20m34.500000s");
     }
 
     #[test]
     fn format_one_time_almost_one_minute() {
         let mut result = String::new();
-        format_one_time(59.9999990, &mut result).unwrap();
+        format_one_time(Duration::new(59, 999_999_499), &mut result).unwrap();
         assert_eq!(result, "0m59.999999s");
 
         let mut result = String::new();
-        format_one_time(59.9999999, &mut result).unwrap();
+        format_one_time(Duration::new(59, 999_999_500), &mut result).unwrap();
         assert_eq!(result, "1m0.000000s");
     }
 
     #[test]
     fn format_times() {
         let times = CpuTimes {
-            self_user: 12.5,
-            self_system: 65.25,
-            children_user: 24.75,
-            children_system: 600.0,
+            self_user: Duration::from_millis(12_500),
+            self_system: Duration::from_millis(65_250),
+            children_user: Duration::from_millis(24_750),
+            children_system: Duration::from_secs(600),
         };
         let result = format(&times);
         assert_eq!(

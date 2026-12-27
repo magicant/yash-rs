@@ -176,6 +176,16 @@ fn to_timespec(duration: Duration) -> MaybeUninit<libc::timespec> {
     timespec
 }
 
+/// Converts `timeval` fields to a `Duration`.
+///
+/// Negative components are clamped to zero.
+#[must_use]
+fn from_timeval(secs: libc::time_t, micros: libc::suseconds_t) -> Duration {
+    let secs = u64::try_from(secs).unwrap_or(0);
+    let micros = u64::try_from(micros).unwrap_or(0);
+    Duration::from_secs(secs).saturating_add(Duration::from_micros(micros))
+}
+
 /// Array of slots to store caught signals.
 ///
 /// This array is used to store caught signals. All slots are initialized with
@@ -560,22 +570,30 @@ impl Times for RealSystem {
 
         unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) }.errno_if_m1()?;
         let self_user = unsafe {
-            (*usage.as_ptr()).ru_utime.tv_sec as f64
-                + (*usage.as_ptr()).ru_utime.tv_usec as f64 * 1e-6
+            from_timeval(
+                (*usage.as_ptr()).ru_utime.tv_sec,
+                (*usage.as_ptr()).ru_utime.tv_usec,
+            )
         };
         let self_system = unsafe {
-            (*usage.as_ptr()).ru_stime.tv_sec as f64
-                + (*usage.as_ptr()).ru_stime.tv_usec as f64 * 1e-6
+            from_timeval(
+                (*usage.as_ptr()).ru_stime.tv_sec,
+                (*usage.as_ptr()).ru_stime.tv_usec,
+            )
         };
 
         unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) }.errno_if_m1()?;
         let children_user = unsafe {
-            (*usage.as_ptr()).ru_utime.tv_sec as f64
-                + (*usage.as_ptr()).ru_utime.tv_usec as f64 * 1e-6
+            from_timeval(
+                (*usage.as_ptr()).ru_utime.tv_sec,
+                (*usage.as_ptr()).ru_utime.tv_usec,
+            )
         };
         let children_system = unsafe {
-            (*usage.as_ptr()).ru_stime.tv_sec as f64
-                + (*usage.as_ptr()).ru_stime.tv_usec as f64 * 1e-6
+            from_timeval(
+                (*usage.as_ptr()).ru_stime.tv_sec,
+                (*usage.as_ptr()).ru_stime.tv_usec,
+            )
         };
 
         Ok(CpuTimes {
@@ -1218,6 +1236,22 @@ impl Dir for RealDir {
 mod tests {
     use super::*;
     use crate::system::Timespec;
+
+    #[test]
+    fn from_timeval_normal() {
+        assert_eq!(from_timeval(12, 345_678), Duration::new(12, 345_678_000));
+    }
+
+    #[test]
+    fn from_timeval_carries_excess_microseconds() {
+        assert_eq!(from_timeval(1, 2_500_000), Duration::new(3, 500_000_000));
+    }
+
+    #[test]
+    fn from_timeval_clamps_negative_components() {
+        assert_eq!(from_timeval(-1, 500), Duration::from_micros(500));
+        assert_eq!(from_timeval(2, -500), Duration::from_secs(2));
+    }
 
     #[test]
     fn real_system_directory_entries() {
