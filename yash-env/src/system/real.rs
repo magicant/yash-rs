@@ -329,6 +329,12 @@ impl Access for RealSystem {
         let raw_flags = flags
             .iter()
             .map(|flag| match flag {
+                // `faccessat` on Android rejects `AT_EACCESS`. The flag is not
+                // needed there because no process has an effective ID different
+                // from the real one.
+                #[cfg(target_os = "android")]
+                AccessFlag::EffectiveIds => 0,
+                #[cfg(not(target_os = "android"))]
                 AccessFlag::EffectiveIds => libc::AT_EACCESS,
             })
             .fold(0, |acc, bit| acc | bit);
