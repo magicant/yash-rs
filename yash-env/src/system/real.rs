@@ -329,6 +329,12 @@ impl Access for RealSystem {
         let raw_flags = flags
             .iter()
             .map(|flag| match flag {
+                // `faccessat` on Android rejects `AT_EACCESS`. The flag is not
+                // needed there because no process has an effective ID different
+                // from the real one.
+                #[cfg(target_os = "android")]
+                AccessFlag::EffectiveIds => 0,
+                #[cfg(not(target_os = "android"))]
                 AccessFlag::EffectiveIds => libc::AT_EACCESS,
             })
             .fold(0, |acc, bit| acc | bit);
@@ -499,14 +505,16 @@ impl Write for RealSystem {
 
 impl Seek for RealSystem {
     fn lseek(&self, fd: Fd, position: SeekFrom) -> Result<u64> {
+        #[allow(
+            clippy::useless_conversion,
+            reason = "the size of off_t varies across platforms"
+        )]
         let (offset, whence) = match position {
-            SeekFrom::Start(offset) => {
-                let offset = offset.try_into().map_err(|_| Errno::EOVERFLOW)?;
-                (offset, libc::SEEK_SET)
-            }
-            SeekFrom::End(offset) => (offset, libc::SEEK_END),
-            SeekFrom::Current(offset) => (offset, libc::SEEK_CUR),
+            SeekFrom::Start(offset) => (offset.try_into().ok(), libc::SEEK_SET),
+            SeekFrom::End(offset) => (offset.try_into().ok(), libc::SEEK_END),
+            SeekFrom::Current(offset) => (offset.try_into().ok(), libc::SEEK_CUR),
         };
+        let offset = offset.ok_or(Errno::EOVERFLOW)?;
         let new_offset = unsafe { libc::lseek(fd.0, offset, whence) }.errno_if_m1()?;
         Ok(new_offset.try_into().unwrap())
     }
@@ -607,7 +615,15 @@ impl Times for RealSystem {
 
 impl GetPid for RealSystem {
     fn getsid(&self, pid: Pid) -> Result<Pid> {
-        unsafe { libc::getsid(pid.0) }.errno_if_m1().map(Pid)
+        #[cfg(not(target_os = "redox"))]
+        use libc::getsid;
+        // TODO Use `libc::getsid` when the libc crate declares it for Redox
+        #[cfg(target_os = "redox")]
+        unsafe extern "C" {
+            fn getsid(pid: libc::pid_t) -> libc::pid_t;
+        }
+
+        unsafe { getsid(pid.0) }.errno_if_m1().map(Pid)
     }
 
     fn getpid(&self) -> Pid {
@@ -642,6 +658,7 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "solaris",
     ))]
@@ -649,6 +666,7 @@ impl Signals for RealSystem {
     #[cfg(not(any(
         target_os = "aix",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "solaris",
     )))]
@@ -719,32 +737,46 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "dragonfly",
         target_os = "emscripten",
+        target_os = "freebsd",
         target_os = "fuchsia",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
+        target_os = "netbsd",
         target_os = "nto",
+        target_os = "openbsd",
+        target_os = "redox",
         target_os = "solaris",
+        target_vendor = "apple",
     ))]
     const SIGIO: Option<signal::Number> = Some(to_signal_number(libc::SIGIO));
     #[cfg(not(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "dragonfly",
         target_os = "emscripten",
+        target_os = "freebsd",
         target_os = "fuchsia",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
+        target_os = "netbsd",
         target_os = "nto",
+        target_os = "openbsd",
+        target_os = "redox",
         target_os = "solaris",
+        target_vendor = "apple",
     )))]
     const SIGIO: Option<signal::Number> = None;
     const SIGIOT: signal::Number = to_signal_number(libc::SIGIOT);
     const SIGKILL: signal::Number = to_signal_number(libc::SIGKILL);
-    #[cfg(target_os = "horizon")]
+    #[cfg(any(target_os = "horizon", target_os = "hurd"))]
     const SIGLOST: Option<signal::Number> = Some(to_signal_number(libc::SIGLOST));
-    #[cfg(not(target_os = "horizon"))]
+    #[cfg(not(any(target_os = "horizon", target_os = "hurd")))]
     const SIGLOST: Option<signal::Number> = None;
     const SIGPIPE: signal::Number = to_signal_number(libc::SIGPIPE);
     #[cfg(any(
@@ -754,6 +786,7 @@ impl Signals for RealSystem {
         target_os = "fuchsia",
         target_os = "haiku",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
         target_os = "nto",
@@ -767,6 +800,7 @@ impl Signals for RealSystem {
         target_os = "fuchsia",
         target_os = "haiku",
         target_os = "horizon",
+        target_os = "hurd",
         target_os = "illumos",
         target_os = "linux",
         target_os = "nto",
@@ -806,6 +840,7 @@ impl Signals for RealSystem {
             target_os = "emscripten",
             target_os = "fuchsia",
             target_os = "linux",
+            target_os = "redox",
         ),
         not(any(
             target_arch = "mips",
@@ -823,6 +858,7 @@ impl Signals for RealSystem {
             target_os = "emscripten",
             target_os = "fuchsia",
             target_os = "linux",
+            target_os = "redox",
         ),
         not(any(
             target_arch = "mips",

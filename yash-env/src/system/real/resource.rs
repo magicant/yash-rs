@@ -26,7 +26,7 @@ impl Resource {
     #[must_use]
     pub(super) const fn as_raw_type(&self) -> Option<std::ffi::c_int> {
         match *self {
-            #[cfg(not(target_env = "newlib"))]
+            #[cfg(not(any(target_env = "newlib", target_os = "openbsd")))]
             Self::AS => Some(libc::RLIMIT_AS as _),
             Self::CORE => Some(libc::RLIMIT_CORE as _),
             Self::CPU => Some(libc::RLIMIT_CPU as _),

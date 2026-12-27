@@ -84,6 +84,16 @@ impl Stat {
     pub(super) const unsafe fn from_raw(stat: MaybeUninit<libc::stat>) -> Self {
         Self(stat)
     }
+
+    /// Returns the `st_mode` field as a `RawMode`.
+    #[allow(
+        clippy::unnecessary_cast,
+        reason = "the type of `st_mode` is not `mode_t` on 32-bit Android"
+    )]
+    #[inline(always)]
+    const fn raw_mode(&self) -> RawMode {
+        (unsafe { (*self.0.as_ptr()).st_mode }) as RawMode
+    }
 }
 
 #[allow(
@@ -101,13 +111,11 @@ impl super::super::Stat for Stat {
     }
     #[inline(always)]
     fn mode(&self) -> Mode {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        Mode::from_bits_truncate(raw_mode)
+        Mode::from_bits_truncate(self.raw_mode())
     }
     #[inline(always)]
     fn r#type(&self) -> FileType {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        FileType::from_raw(raw_mode)
+        FileType::from_raw(self.raw_mode())
     }
     #[inline(always)]
     fn nlink(&self) -> u64 {
@@ -137,31 +145,24 @@ impl super::super::Stat for Stat {
     }
 
     fn is_regular_file(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFREG
+        self.raw_mode() & libc::S_IFMT == libc::S_IFREG
     }
     fn is_directory(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFDIR
+        self.raw_mode() & libc::S_IFMT == libc::S_IFDIR
     }
     fn is_symlink(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFLNK
+        self.raw_mode() & libc::S_IFMT == libc::S_IFLNK
     }
     fn is_fifo(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFIFO
+        self.raw_mode() & libc::S_IFMT == libc::S_IFIFO
     }
     fn is_block_device(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFBLK
+        self.raw_mode() & libc::S_IFMT == libc::S_IFBLK
     }
     fn is_character_device(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFCHR
+        self.raw_mode() & libc::S_IFMT == libc::S_IFCHR
     }
     fn is_socket(&self) -> bool {
-        let raw_mode = unsafe { (*self.0.as_ptr()).st_mode };
-        raw_mode & libc::S_IFMT == libc::S_IFSOCK
+        self.raw_mode() & libc::S_IFMT == libc::S_IFSOCK
     }
 }

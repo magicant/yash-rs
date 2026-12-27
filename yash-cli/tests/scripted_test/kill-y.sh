@@ -105,6 +105,22 @@ INT
 QUIT
 __OUT__
 
+(
+# SIGIO is not defined on all platforms. Do not ask the testee whether it is
+# available, because the test case would then be skipped if the testee wrongly
+# failed to recognize it.
+case "$(uname)" in
+    Linux|Darwin|DragonFly|FreeBSD|NetBSD|OpenBSD) ;;
+    *) skip="true" ;;
+esac
+
+test_oE -e 0 'SIGIO recognized where the system defines it'
+kill -l IO
+__IN__
+IO
+__OUT__
+)
+
 test_O -d -e 2 'signal name operand to -l rejected under the portable option' -o portable
 kill -l TERM
 __IN__
