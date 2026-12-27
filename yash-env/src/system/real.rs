@@ -607,7 +607,15 @@ impl Times for RealSystem {
 
 impl GetPid for RealSystem {
     fn getsid(&self, pid: Pid) -> Result<Pid> {
-        unsafe { libc::getsid(pid.0) }.errno_if_m1().map(Pid)
+        #[cfg(not(target_os = "redox"))]
+        use libc::getsid;
+        // TODO Use `libc::getsid` when the libc crate declares it for Redox
+        #[cfg(target_os = "redox")]
+        unsafe extern "C" {
+            fn getsid(pid: libc::pid_t) -> libc::pid_t;
+        }
+
+        unsafe { getsid(pid.0) }.errno_if_m1().map(Pid)
     }
 
     fn getpid(&self) -> Pid {
