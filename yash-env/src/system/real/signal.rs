@@ -33,11 +33,16 @@ pub fn rt_range() -> RangeInclusive<RawNumber> {
     cfg_select! {
         target_os = "aix" => libc::SIGRTMIN..=libc::SIGRTMAX,
 
+        // The constants are of type `usize` on Redox.
+        target_os = "redox" => libc::SIGRTMIN as RawNumber..=libc::SIGRTMAX as RawNumber,
+
         any(
             target_os = "android",
             target_os = "emscripten",
+            target_os = "illumos",
             target_os = "l4re",
             target_os = "linux",
+            target_os = "solaris",
         ) => libc::SIGRTMIN()..=libc::SIGRTMAX(),
 
         _ => {

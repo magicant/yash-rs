@@ -659,7 +659,17 @@ impl Signals for RealSystem {
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "haiku",
-        target_os = "linux",
+        all(
+            target_os = "linux",
+            not(any(
+                target_arch = "mips",
+                target_arch = "mips32r6",
+                target_arch = "mips64",
+                target_arch = "mips64r6",
+                target_arch = "sparc",
+                target_arch = "sparc64",
+            )),
+        ),
         target_os = "redox",
     )))]
     const SIGEMT: Option<signal::Number> = Some(to_signal_number(libc::SIGEMT));
@@ -668,7 +678,17 @@ impl Signals for RealSystem {
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "haiku",
-        target_os = "linux",
+        all(
+            target_os = "linux",
+            not(any(
+                target_arch = "mips",
+                target_arch = "mips32r6",
+                target_arch = "mips64",
+                target_arch = "mips64r6",
+                target_arch = "sparc",
+                target_arch = "sparc64",
+            )),
+        ),
         target_os = "redox",
     ))]
     const SIGEMT: Option<signal::Number> = None;
@@ -785,9 +805,16 @@ impl Signals for RealSystem {
             target_os = "android",
             target_os = "emscripten",
             target_os = "fuchsia",
-            target_os = "linux"
+            target_os = "linux",
         ),
-        not(any(target_arch = "mips", target_arch = "mips64", target_arch = "sparc64"))
+        not(any(
+            target_arch = "mips",
+            target_arch = "mips32r6",
+            target_arch = "mips64",
+            target_arch = "mips64r6",
+            target_arch = "sparc",
+            target_arch = "sparc64",
+        )),
     ))]
     const SIGSTKFLT: Option<signal::Number> = Some(to_signal_number(libc::SIGSTKFLT));
     #[cfg(not(all(
@@ -795,9 +822,16 @@ impl Signals for RealSystem {
             target_os = "android",
             target_os = "emscripten",
             target_os = "fuchsia",
-            target_os = "linux"
+            target_os = "linux",
         ),
-        not(any(target_arch = "mips", target_arch = "mips64", target_arch = "sparc64"))
+        not(any(
+            target_arch = "mips",
+            target_arch = "mips32r6",
+            target_arch = "mips64",
+            target_arch = "mips64r6",
+            target_arch = "sparc",
+            target_arch = "sparc64",
+        )),
     )))]
     const SIGSTKFLT: Option<signal::Number> = None;
     const SIGSTOP: signal::Number = to_signal_number(libc::SIGSTOP);
