@@ -660,6 +660,7 @@ impl Signals for RealSystem {
         target_os = "horizon",
         target_os = "hurd",
         target_os = "illumos",
+        target_os = "nto",
         target_os = "solaris",
     ))]
     const SIGCLD: Option<signal::Number> = Some(to_signal_number(libc::SIGCLD));
@@ -668,6 +669,7 @@ impl Signals for RealSystem {
         target_os = "horizon",
         target_os = "hurd",
         target_os = "illumos",
+        target_os = "nto",
         target_os = "solaris",
     )))]
     const SIGCLD: Option<signal::Number> = None;
@@ -716,20 +718,24 @@ impl Signals for RealSystem {
     #[cfg(not(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "haiku",
         target_os = "linux",
+        target_os = "nto",
         target_os = "redox",
     )))]
     const SIGINFO: Option<signal::Number> = Some(to_signal_number(libc::SIGINFO));
     #[cfg(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "haiku",
         target_os = "linux",
+        target_os = "nto",
         target_os = "redox",
     ))]
     const SIGINFO: Option<signal::Number> = None;
@@ -737,6 +743,7 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "dragonfly",
         target_os = "emscripten",
         target_os = "freebsd",
@@ -756,6 +763,7 @@ impl Signals for RealSystem {
     #[cfg(not(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "dragonfly",
         target_os = "emscripten",
         target_os = "freebsd",
@@ -782,6 +790,7 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "haiku",
@@ -796,6 +805,7 @@ impl Signals for RealSystem {
     #[cfg(not(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "haiku",
@@ -811,6 +821,7 @@ impl Signals for RealSystem {
     #[cfg(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "illumos",
@@ -823,6 +834,7 @@ impl Signals for RealSystem {
     #[cfg(not(any(
         target_os = "aix",
         target_os = "android",
+        target_os = "cygwin",
         target_os = "emscripten",
         target_os = "fuchsia",
         target_os = "illumos",
@@ -996,8 +1008,12 @@ impl Select for RealSystem {
             let writers_ptr = writers.as_mut_ptr();
             let errors = null_mut();
 
-            let timeout_spec = timeout.map(to_timespec);
-            let timeout_ptr = timeout_spec.as_ref().map_or(null(), |spec| spec.as_ptr());
+            // The libc crate declares this parameter as `*mut` on QNX and `*const`
+            // on the other platforms. A `*mut` pointer is accepted by both.
+            let mut timeout_spec = timeout.map(to_timespec);
+            let timeout_ptr = timeout_spec
+                .as_mut()
+                .map_or(null_mut(), |spec| spec.as_mut_ptr());
 
             let raw_mask_ptr = signal_mask.map_or(null(), |mask| mask.0.as_ptr());
 
