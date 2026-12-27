@@ -69,6 +69,8 @@ A _private dependency_ is used internally and not visible to downstream users.
   `RTPRIO`, `RTTIME`, and `SIGPENDING`.
 - On visionOS, `RealSystem` now supports the resources `MEMLOCK`, `NPROC`, and
   `RSS`.
+- `RealSystem` now supports the resources `MEMLOCK`, `NPROC`, `RSS`, and `SBSIZE`
+  on the Hurd, and `NICE` on Emscripten.
 - Private dependency versions:
     - libc 0.2.171 → 0.2.192
 
