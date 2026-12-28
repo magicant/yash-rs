@@ -23,6 +23,8 @@ A _private dependency_ is used internally and not visible to downstream users.
   after an incomplete command ended by EOF).
 - `interactive_read_eval_loop` now recovers from `std::io::ErrorKind::Interrupted`
   input errors without printing an error message or changing `env.exit_status`.
+- Public dependency versions:
+    - yash-env 0.18.0 → 0.18.1
 
 ## [0.22.0] - 2026-12-27
 

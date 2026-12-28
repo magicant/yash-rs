@@ -18,6 +18,36 @@ $
 $ done
 __ERR__
 
+(
+mkfifo notify_in notify_prompt notify_exit
+echo 'PS1='\''$(echo prompt >notify_prompt)!!$ '\''' >notifyrc
+
+test_Oe -e 0 'interactive shell reports job completion immediately while waiting for input (-b)'
+(
+    # Keep the FIFO open for reading and writing. If it were reopened for each
+    # read, it could be opened before the previous writer closes it, in which
+    # case the read would return an EOF without waiting for the next prompt.
+    exec 3<>notify_prompt
+    IFS= read -r _ <&3
+    printf '%s\n' '{ cat notify_exit & } 2>/dev/null'
+    IFS= read -r _ <&3
+    : >notify_exit
+    IFS= read -r _ <&3
+    printf '%s\n' 'echo >&2; exit'
+) >notify_in &
+feeder=$!
+"$TESTEE" -imb --rcfile=notifyrc <notify_in
+status=$?
+kill "$feeder" 2>/dev/null
+wait "$feeder"
+exit "$status"
+__IN__
+!$ !$ 
+[1] + Done                 cat notify_exit
+!$ 
+__ERR__
+)
+
 mkfifo sync
 
 # According to POSIX, a shell may, but is not required to, forget the job

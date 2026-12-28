@@ -81,3 +81,5 @@ This ensures the shell remains responsive and in control, even if these signals 
 ## Interruption in interactive shells
 
 (Since 3.1.0) In an [interactive shell](../interactive/index.html) with the default `SIGINT` trap, pressing `Ctrl+C` (or otherwise sending `SIGINT`) interrupts command execution: the shell discards any pending commands and returns to the prompt.
+
+(Since 3.9.1) Pressing `Ctrl+C` (or sending `SIGINT`) while the shell is waiting for command input also discards the partially entered command line and immediately returns to the main prompt without changing the [exit status](../language/commands/exit_status.md) (`$?`).

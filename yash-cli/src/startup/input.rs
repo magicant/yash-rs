@@ -32,16 +32,18 @@ use yash_env::Env;
 use yash_env::input::Echo;
 use yash_env::input::EofGuard;
 use yash_env::input::FdReader2;
+use yash_env::input::InteractiveFdReader;
 use yash_env::input::Reporter;
 use yash_env::io::Fd;
 use yash_env::io::move_fd_internal;
 use yash_env::option::Option::Interactive;
 use yash_env::option::State::{Off, On};
 use yash_env::parser::Config;
-use yash_env::system::concurrency::WriteAll;
+use yash_env::system::concurrency::{Select, WaitForSignals, WriteAll};
 use yash_env::system::{
-    Close, Dup, Errno, Fcntl, Fstat, Isatty, Mode, OfdAccess, Open, OpenFlag, Read, Signals,
+    Close, Dup, Errno, Fcntl, Fstat, Isatty, Mode, OfdAccess, Open, OpenFlag, Read, Signals, Wait,
 };
+use yash_env::trap::SignalSystem;
 use yash_prompt::Prompter;
 use yash_syntax::input::InputObject;
 use yash_syntax::input::Memory;
@@ -72,6 +74,10 @@ pub struct PrepareInputError<'a> {
 ///   applied to the input to show changes in job status before prompting for
 ///   the next command.
 /// - If the [`Interactive`] option is enabled and the source is read with a
+///   file descriptor, [`InteractiveFdReader`] is used instead of [`FdReader2`]
+///   to report job status changes immediately while waiting for input when the
+///   [`Notify`] option is enabled.
+/// - If the [`Interactive`] option is enabled and the source is read with a
 ///   file descriptor, the [`EofGuard`] decorator is applied to the input to
 ///   implement the [`IgnoreEof`](yash_env::option::IgnoreEof) shell option
 ///   and to protect against accidental exit when there are suspended jobs.
@@ -80,6 +86,7 @@ pub struct PrepareInputError<'a> {
 /// with) the [`read_eval_loop`](yash_semantics::read_eval_loop) function that
 /// consumes the input and executes the parsed commands.
 ///
+/// [`Notify`]: yash_env::option::Notify
 /// [`Verbose`]: yash_env::option::Verbose
 pub async fn prepare_input<'s, 'i, 'e, S>(
     env: &'i RefCell<&mut Env<S>>,
@@ -87,7 +94,21 @@ pub async fn prepare_input<'s, 'i, 'e, S>(
 ) -> Result<Lexer<'i>, PrepareInputError<'e>>
 where
     's: 'i + 'e,
-    S: Clone + Close + Dup + Fcntl + Fstat + Isatty + Open + Read + Signals + WriteAll + 'static,
+    S: Clone
+        + Close
+        + Dup
+        + Fcntl
+        + Fstat
+        + Isatty
+        + Open
+        + Read
+        + Select
+        + SignalSystem
+        + Signals
+        + Wait
+        + WaitForSignals
+        + WriteAll
+        + 'static,
 {
     fn lexer_with_input_and_source<'a>(
         input: Box<dyn InputObject + 'a>,
@@ -155,22 +176,32 @@ where
 
 /// Creates an input object from a file descriptor.
 ///
-/// This function creates an [`FdReader2`] object from the given file descriptor
-/// and wraps it with the [`Echo`] decorator. If the [`Interactive`] option is
-/// enabled, the [`Prompter`], [`Reporter`], and [`EofGuard`] decorators are
-/// applied to the input object.
+/// This function creates an object that reads from the given file descriptor and
+/// wraps it with the [`Echo`] decorator. The object is an
+/// [`InteractiveFdReader`] if the [`Interactive`] option is enabled, or an
+/// [`FdReader2`] otherwise. If the option is enabled, the [`Prompter`],
+/// [`Reporter`], and [`EofGuard`] decorators are also applied to the input
+/// object.
 fn prepare_fd_input<'i, S>(fd: Fd, ref_env: &'i RefCell<&mut Env<S>>) -> Box<dyn InputObject + 'i>
 where
-    S: Clone + Isatty + Read + Signals + WriteAll + 'static,
+    S: Clone
+        + Isatty
+        + Read
+        + Select
+        + SignalSystem
+        + Signals
+        + Wait
+        + WaitForSignals
+        + WriteAll
+        + 'static,
 {
     let env = ref_env.borrow();
-    let system = env.system.clone();
-
-    let basic_input = Echo::new(FdReader2::new(fd, system), ref_env);
 
     if env.options.get(Interactive) == Off {
-        Box::new(basic_input)
+        let reader = FdReader2::new(fd, env.system.clone());
+        Box::new(Echo::new(reader, ref_env))
     } else {
+        let basic_input = Echo::new(InteractiveFdReader::new(fd, ref_env), ref_env);
         // The order of these decorators is important. The prompt should be shown after
         // the job status is reported, and both should be shown again if an EOF is ignored.
         let prompter = Prompter::new(basic_input, ref_env);
