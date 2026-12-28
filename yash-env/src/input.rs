@@ -24,6 +24,8 @@
 //!
 //! - [`Memory`]: In-memory input from a pre-loaded string
 //! - [`FdReader2`]: Reads from a file descriptor asynchronously
+//! - [`InteractiveFdReader`]: Reads from a file descriptor asynchronously and
+//!   immediately reports job status changes when the `notify` option is on
 //!
 //! # Input decorators
 //!
@@ -152,6 +154,9 @@ pub use memory::Memory;
 
 mod fd_reader_2;
 pub use fd_reader_2::FdReader2;
+
+mod interactive_fd_reader;
+pub use interactive_fd_reader::InteractiveFdReader;
 
 mod echo;
 pub use echo::Echo;

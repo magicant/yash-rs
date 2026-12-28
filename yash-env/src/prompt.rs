@@ -55,8 +55,8 @@ type PinFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 /// fn register_get_prompt<S: 'static>(env: &mut Env<S>) {
 ///     env.any.insert(Box::new(GetPrompt::<S>(|env, context| {
 ///         Box::pin(async move {
-///             let prompt = yash_prompt::fetch_posix(&env.variables, &context);
-///             yash_prompt::expand_posix(env, &prompt, false).await
+///             let prompt = yash_prompt::fetch_posix(&env.variables, context);
+///             yash_prompt::expand_posix(env, &prompt, context.is_first_line()).await
 ///         })
 ///     })));
 /// }

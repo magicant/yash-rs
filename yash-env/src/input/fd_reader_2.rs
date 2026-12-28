@@ -79,12 +79,14 @@ impl<S: Read> Input for FdReader2<S> {
             }
         }
 
-        // TODO Reject invalid UTF-8 sequence if strict POSIX mode is on
-        let line = String::from_utf8(bytes)
-            .unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into());
-
-        Ok(line)
+        Ok(decode_line(bytes))
     }
+}
+
+/// Converts the bytes of a line to a string.
+pub(super) fn decode_line(bytes: Vec<u8>) -> String {
+    // TODO Reject invalid UTF-8 sequence if strict POSIX mode is on
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into())
 }
 
 #[cfg(test)]
