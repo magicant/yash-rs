@@ -21,7 +21,7 @@ workflows:
         - 'actions/attest@v4.2.2'
         - 'actions/checkout@v7.0.1'
         - 'taiki-e/create-gh-release-action@v1.12.0'
-        - 'taiki-e/upload-rust-binary-action@v1.30.2'
+        - 'taiki-e/upload-rust-binary-action@v1.31.0'
 dependencies:
     'actions-rust-lang/setup-rust-toolchain@v2.0.2':
         ref: 'v2.0.2'
@@ -87,8 +87,8 @@ dependencies:
         commit: 'sha1-cb21635faa06ceaf680d847699fdb2eecaf38b39'
         owner_id: 43724913
         repo_id: 442947557
-    'taiki-e/upload-rust-binary-action@v1.30.2':
-        ref: 'v1.30.2'
-        commit: 'sha1-f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
+    'taiki-e/upload-rust-binary-action@v1.31.0':
+        ref: 'v1.31.0'
+        commit: 'sha1-9c415d4c67bf4e6c1b9887d871740f1a1414200d'
         owner_id: 43724913
         repo_id: 335671865
