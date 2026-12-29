@@ -55,7 +55,7 @@ jobs:
           cache: false
       - id: build
         name: Build and upload Rust binary to GitHub Release
-        uses: taiki-e/upload-rust-binary-action@v1.30.2
+        uses: taiki-e/upload-rust-binary-action@v1.31.0
         with:
           bin: yash3
           target: ${{ matrix.target }}
