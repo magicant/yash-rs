@@ -13,6 +13,20 @@ Terminology: A _public dependency_ is one that’s exposed through this crate’
 public API (e.g., re-exported types).
 A _private dependency_ is used internally and not visible to downstream users.
 
+## [0.18.1] - Unreleased
+
+### Added
+
+- `ReadEvent` and `Env::read_or_wait_for_signals`, which read from a file
+  descriptor or return caught signals without losing either.
+- `Env::report_job_status_changes`, which formats and prints status changes of
+  jobs to standard error and clears their `state_changed` flags.
+- `input::InteractiveFdReader`, an `Input` implementation for interactive shells
+  that reads from a file descriptor, immediately reports job status changes
+  (and re-prints the prompt via `prompt::GetPrompt`) while waiting for input
+  when the `Interactive`, `Monitor`, and `Notify` options are all enabled, and
+  returns `ErrorKind::Interrupted` on a default-action `SIGINT`.
+
 ## [0.18.0] - 2026-12-27
 
 ### Added
@@ -1602,6 +1616,7 @@ This version has been yanked due to an issue that prevents the crate from buildi
 
 - Initial implementation of the `yash-env` crate
 
+[0.18.1]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.18.1
 [0.18.0]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.18.0
 [0.17.3]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.17.3
 [0.17.2]: https://github.com/magicant/yash-rs/releases/tag/yash-env-0.17.2

@@ -74,12 +74,14 @@ use self::system::Mode;
 use self::system::OfdAccess;
 use self::system::Open;
 use self::system::OpenFlag;
+use self::system::Read;
 use self::system::SignalList;
 use self::system::Signals;
 use self::system::TcSetPgrp;
 use self::system::Wait;
 use self::system::concurrency::Select;
 use self::system::concurrency::WaitForSignals;
+use self::system::concurrency::WriteAll;
 #[cfg(unix)]
 pub use self::system::real::RealSystem;
 pub use self::system::r#virtual::VirtualSystem;
@@ -90,6 +92,7 @@ use self::variable::PPID;
 use self::variable::Scope;
 use self::variable::VariableRefMut;
 use self::variable::VariableSet;
+use futures_util::future::{Either as SelectResult, select};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::ops::ControlFlow::{self, Break, Continue};
@@ -100,6 +103,15 @@ use std::task::Poll;
 use std::task::Waker;
 pub use unix_path as path;
 pub use unix_str as str;
+
+/// Event that ended [`Env::read_or_wait_for_signals`]
+#[derive(Clone, Debug)]
+pub enum ReadEvent {
+    /// The read operation finished with this result.
+    Read(Result<usize, Errno>),
+    /// These signals were caught before anything was read.
+    Signals(Rc<SignalList>),
+}
 
 /// Whole shell execution environment.
 ///
@@ -306,6 +318,45 @@ impl<S> Env<S> {
         S: WaitForSignals,
     {
         while !self.wait_for_signals().await.contains(&signal) {}
+    }
+
+    /// Reads from a file descriptor or waits for signals, whichever comes first.
+    ///
+    /// If signals are caught before the read completes, this function drops the
+    /// unfinished read future, passes the caught signals to
+    /// [`TrapSet::catch_signal`], and returns [`ReadEvent::Signals`]. The
+    /// caller can then respond to the signals with full access to `self` and
+    /// call this function again to resume reading.
+    ///
+    /// To avoid losing input when a signal arrives first, `S`'s [`Read::read`]
+    /// implementation must be cancel-safe: dropping a pending read future must
+    /// not consume any bytes from `fd`. [`Rc<Concurrent<_>>`](Concurrent)
+    /// satisfies this requirement when wrapping [`RealSystem`] or
+    /// [`VirtualSystem`].
+    pub async fn read_or_wait_for_signals(&mut self, fd: Fd, buffer: &mut [u8]) -> ReadEvent
+    where
+        S: Read + WaitForSignals,
+    {
+        let event = {
+            let signals = pin!(self.system.wait_for_signals());
+            // Defer calling `read` until the first poll so an eager `Read`
+            // implementation does not consume bytes when signals are already ready.
+            let read = pin!(async { self.system.read(fd, buffer).await });
+            // `select` polls the first future first. Signals must come first
+            // because signals already delivered to the future would be lost if
+            // it were dropped in favor of a finished read.
+            match select(signals, read).await {
+                SelectResult::Left((signals, _)) => ReadEvent::Signals(signals),
+                SelectResult::Right((result, _)) => ReadEvent::Read(result),
+            }
+        };
+
+        if let ReadEvent::Signals(signals) = &event {
+            for signal in signals.iter().copied() {
+                self.traps.catch_signal(signal);
+            }
+        }
+        event
     }
 
     /// Returns signals that have been caught.
@@ -587,6 +638,51 @@ impl<S> Env<S> {
         }
     }
 
+    /// Reports jobs whose status has changed since the last report.
+    ///
+    /// This function formats the status of every job in `self.jobs` whose
+    /// [`state_changed`](job::Job::state_changed) flag is set and writes the
+    /// result to the standard error. If the write succeeds, the
+    /// `state_changed` flag of each reported job is cleared via
+    /// [`JobRefMut::state_reported`](job::JobRefMut::state_reported).
+    ///
+    /// Returns `true` if one or more jobs were reported and successfully
+    /// written, or `false` if there were no jobs to report or the write failed.
+    ///
+    /// This function does not check shell options such as [`Interactive`] or
+    /// [`Monitor`]; the caller is responsible for deciding whether reporting
+    /// should occur.
+    pub async fn report_job_status_changes(&mut self) -> bool
+    where
+        S: Signals + WriteAll,
+    {
+        let mut accumulator = job::fmt::Accumulator::new();
+        accumulator.current_job_index = self.jobs.current_job();
+        accumulator.previous_job_index = self.jobs.previous_job();
+        self.jobs
+            .iter()
+            .filter(|(_, job)| job.state_changed)
+            .for_each(|(index, job)| accumulator.add(index, job, &self.system));
+
+        if accumulator.indices_reported.is_empty() {
+            return false;
+        }
+
+        if self
+            .system
+            .write_all(Fd::STDERR, accumulator.print.as_bytes())
+            .await
+            .is_ok()
+        {
+            for index in accumulator.indices_reported {
+                self.jobs.get_mut(index).unwrap().state_reported();
+            }
+            true
+        } else {
+            false
+        }
+    }
+
     /// Tests whether the current environment is an interactive shell.
     ///
     /// This function returns true if and only if:
@@ -729,11 +825,16 @@ mod tests {
     use crate::source::Location;
     use crate::subshell::Config;
     use crate::system::Exit as _;
+    use crate::system::Fcntl as _;
+    use crate::system::Pipe as _;
     use crate::system::Sigset as _;
     use crate::system::r#virtual::Inode;
     use crate::system::r#virtual::SIGCHLD;
+    use crate::system::r#virtual::SIGUSR1;
+    use crate::test_helper::assert_stderr;
     use crate::test_helper::in_virtual_system;
     use crate::trap::Action;
+    use assert_matches::assert_matches;
     use futures_executor::LocalPool;
     use futures_util::FutureExt as _;
     use std::cell::Cell;
@@ -1041,6 +1142,118 @@ mod tests {
         // TODO assert_eq!(env.jobs[job_1].state, ProcessState::Exited(ExitStatus(12)));
         // TODO assert_eq!(env.jobs[job_2].state, ProcessState::Exited(ExitStatus(35)));
         assert_eq!(env.jobs[job_3].state, ProcessState::Running);
+    }
+
+    #[test]
+    fn read_or_wait_for_signals_returns_read_result() {
+        let mut env = Env::new_virtual();
+        let (reader, writer) = env.system.pipe().unwrap();
+        env.system
+            .write_all(writer, b"a")
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        let mut buffer = [0; 1];
+
+        let event = env
+            .read_or_wait_for_signals(reader, &mut buffer)
+            .now_or_never()
+            .unwrap();
+
+        assert_matches!(event, ReadEvent::Read(Ok(1)));
+        assert_eq!(buffer, *b"a");
+    }
+
+    #[test]
+    fn read_or_wait_for_signals_prefers_signals_and_leaves_input_unread() {
+        let system = VirtualSystem::new();
+        let pid = system.process_id;
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let (reader, writer) = concurrent.pipe().unwrap();
+        env.traps
+            .set_action(
+                &env.system,
+                SIGUSR1,
+                Action::Command("".into()),
+                Location::dummy(""),
+                false,
+            )
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        let mut buffer = [0; 1];
+        let mut cx = Context::from_waker(Waker::noop());
+
+        {
+            let mut future = pin!(env.read_or_wait_for_signals(reader, &mut buffer));
+            assert!(future.as_mut().poll(&mut cx).is_pending());
+            // Both the signal and the input are ready before the next peek and poll.
+            concurrent
+                .write_all(writer, b"a")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            let _ = state
+                .borrow_mut()
+                .processes
+                .get_mut(&pid)
+                .unwrap()
+                .raise_signal(SIGUSR1);
+            concurrent.peek();
+            assert_matches!(future.poll(&mut cx), Poll::Ready(ReadEvent::Signals(signals)) => {
+                assert_eq!(**signals, [SIGUSR1]);
+            });
+        }
+        assert!(env.traps.get_state(SIGUSR1).0.unwrap().pending);
+        // The FD is back in the blocking mode.
+        assert_eq!(concurrent.get_and_set_nonblocking(reader, false), Ok(false));
+
+        let event = env
+            .read_or_wait_for_signals(reader, &mut buffer)
+            .now_or_never()
+            .unwrap();
+        assert_matches!(event, ReadEvent::Read(Ok(1)));
+        assert_eq!(buffer, *b"a");
+    }
+
+    #[test]
+    fn report_job_status_changes_returns_false_when_no_jobs_changed() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "sleep 1".to_string();
+            job
+        });
+
+        let reported = env.report_job_status_changes().now_or_never().unwrap();
+        assert!(!reported);
+        assert_stderr(&state, |stderr| assert_eq!(stderr, ""));
+    }
+
+    #[test]
+    fn report_job_status_changes_prints_and_clears_flags() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let index = env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state = ProcessState::exited(0);
+            job.state_changed = true;
+            job.name = "echo ok".to_string();
+            job
+        });
+
+        let reported = env.report_job_status_changes().now_or_never().unwrap();
+        assert!(reported);
+        assert!(!env.jobs[index].state_changed);
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[1] + Done                 echo ok\n");
+        });
     }
 
     #[test]

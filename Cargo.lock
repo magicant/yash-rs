@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "yash-builtin"
-version = "0.27.0"
+version = "0.27.1"
 dependencies = [
  "assert_matches",
  "either",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "yash-cli"
-version = "3.9.0"
+version = "3.9.1"
 dependencies = [
  "assert_matches",
  "futures-util",
@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "yash-env"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "annotate-snippets",
  "assert_matches",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "yash-prompt"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "futures-util",
  "yash-env",
@@ -625,7 +625,7 @@ version = "1.1.2"
 
 [[package]]
 name = "yash-semantics"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "assert_matches",
  "either",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "yash-syntax"
-version = "0.26.0"
+version = "0.26.1"
 dependencies = [
  "assert_matches",
  "futures-executor",

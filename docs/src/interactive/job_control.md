@@ -70,7 +70,7 @@ When a foreground process is suspended, the shell displays a message and returns
 
 All commands in a [pipeline] run in the same process group, so you can manage the entire pipeline as a single job.
 
-When the shell is reading input, it makes itself the terminal's foreground process group. This means key sequences like `Ctrl-C` and `Ctrl-Z` send signals to the shell itself. However, the shell ignores these signals to avoid being interrupted or suspended unintentionally.
+When the shell is reading input, it makes itself the terminal's foreground process group. This means key sequences like `Ctrl-C` and `Ctrl-Z` send signals to the shell itself. The shell ignores `Ctrl-Z` (`SIGTSTP`) so it is not suspended unintentionally, and does not exit on `Ctrl-C` (`SIGINT`), instead discarding any partially entered command and returning to the main prompt (see [Interruption in interactive shells](../environment/traps.md#interruption-in-interactive-shells)).
 
 ## Enabling job control
 
@@ -291,6 +291,8 @@ $
 ```
 
 In this example, the `rm -r foo` job finishes while `rm -r bar` runs in the foreground. The background job's status change is automatically shown before the next prompt.
+
+(Since 3.9.1) When the [`notify`](../environment/options.md#notify--b) (`-b`) shell option is enabled, job status changes that occur while the shell is waiting for a command line at a prompt are reported immediately, and the prompt is printed again. (Immediate notification while waiting for a foreground job or executing commands is not yet implemented.)
 
 Note that automatic notifications do not remove the reported job from the job list; jobs are only removed after their status is retrieved using the [`jobs`] or [`wait`] built-ins.
 

@@ -16,9 +16,7 @@
 
 use super::{Context, Input, Result};
 use crate::Env;
-use crate::io::Fd;
-use crate::job::fmt::Accumulator;
-use crate::option::{Interactive, Monitor, Off};
+use crate::option::{Interactive, Monitor, On};
 use crate::system::Signals;
 use crate::system::concurrency::WriteAll;
 use std::cell::RefCell;
@@ -63,33 +61,13 @@ impl<S: Signals + WriteAll, T: Input> Input for Reporter<'_, '_, S, T> {
         reason = "other decorators, the parser, or the executor do not run concurrently with this method"
     )]
     async fn next_line(&mut self, context: &Context) -> Result {
-        report(&mut self.env.borrow_mut()).await;
-        self.inner.next_line(context).await
-    }
-}
-
-async fn report<S: Signals + WriteAll>(env: &mut Env<S>) {
-    if env.options.get(Interactive) == Off || env.options.get(Monitor) == Off {
-        return;
-    }
-
-    let mut accumulator = Accumulator::new();
-    accumulator.current_job_index = env.jobs.current_job();
-    accumulator.previous_job_index = env.jobs.previous_job();
-    env.jobs
-        .iter()
-        .filter(|(_, job)| job.state_changed)
-        .for_each(|(index, job)| accumulator.add(index, job, &env.system));
-
-    if env
-        .system
-        .write_all(Fd::STDERR, accumulator.print.as_bytes())
-        .await
-        .is_ok()
-    {
-        for index in accumulator.indices_reported {
-            env.jobs.get_mut(index).unwrap().state_reported();
+        {
+            let mut env = self.env.borrow_mut();
+            if env.options.get(Interactive) == On && env.options.get(Monitor) == On {
+                env.report_job_status_changes().await;
+            }
         }
+        self.inner.next_line(context).await
     }
 }
 

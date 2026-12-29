@@ -9,6 +9,24 @@ used by other programs.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.1] - Unreleased
+
+### Added
+
+- In an interactive shell with job control and the `notify` (`-b`) option
+  enabled, background job status changes that occur while waiting for a command
+  line at a prompt are now reported immediately, followed by re-printing the
+  prompt.
+
+### Changed
+
+- In an interactive shell without a `SIGINT` trap, receiving `SIGINT` while
+  waiting for a command line now immediately discards the current command line
+  and returns to the main prompt without changing `$?`.
+- In an interactive shell, reaching EOF in the middle of an incomplete command
+  now returns to the prompt after reporting the syntax error instead of exiting
+  the shell.
+
 ## [3.9.0] - 2026-12-27
 
 ### Added
@@ -559,6 +577,7 @@ later.
 
 - Initial release of the shell
 
+[3.9.1]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.9.1
 [3.9.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.9.0
 [3.8.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.8.0
 [3.7.0]: https://github.com/magicant/yash-rs/releases/tag/yash-cli-3.7.0

@@ -504,6 +504,12 @@ where
         // return.
         let mut state = self.state.borrow_mut();
 
+        // Discard FDs whose waiting tasks have all been cancelled so we do not
+        // pass stale FDs to `select` (on Linux, a ready FD causes `pselect` to
+        // return without delivering pending signals).
+        state.reads.retain(|_, wakers| wakers.retain_alive());
+        state.writes.retain(|_, wakers| wakers.retain_alive());
+
         // Prepare parameters for the `select` call based on the current state
         let mut readers = S::FdSet::from_fds(state.reads.keys().cloned());
         let mut writers = S::FdSet::from_fds(state.writes.keys().cloned());
@@ -1411,5 +1417,34 @@ mod tests {
         assert_matches!(wait.poll(&mut context), Ready(signals) => {
             assert_matches!(***signals, [SIGINT, SIGCHLD] | [SIGCHLD, SIGINT]);
         });
+    }
+
+    #[test]
+    fn select_discards_fds_of_dropped_futures() {
+        let system = Rc::new(Concurrent::new(VirtualSystem::new()));
+        let (read_fd1, _write_fd1) = system.pipe().unwrap();
+        let (_read_fd2, write_fd2) = system.pipe().unwrap();
+        // Fill the pipe buffer so the next write blocks.
+        system
+            .write(write_fd2, &[0; PIPE_SIZE])
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+
+        let mut context = Context::from_waker(Waker::noop());
+        {
+            let mut read_buffer = [0; 1];
+            let mut read = pin!(system.read(read_fd1, &mut read_buffer));
+            let mut write = pin!(system.write(write_fd2, &[1]));
+            assert_eq!(read.as_mut().poll(&mut context), Pending);
+            assert_eq!(write.as_mut().poll(&mut context), Pending);
+            assert!(system.state.borrow().reads.contains_key(&read_fd1));
+            assert!(system.state.borrow().writes.contains_key(&write_fd2));
+        }
+        // Both futures are dropped; peek() must prune their dead entries before
+        // calling the inner select.
+        system.peek();
+        assert!(system.state.borrow().reads.is_empty());
+        assert!(system.state.borrow().writes.is_empty());
     }
 }

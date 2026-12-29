@@ -188,7 +188,7 @@ fn inject_dependencies<S: Runtime + 'static>(env: &mut Env<S>) {
     env.any.insert(Box::new(GetPrompt::<S>(|env, context| {
         Box::pin(async move {
             let prompt = yash_prompt::fetch_posix(&env.variables, context);
-            yash_prompt::expand_posix(env, &prompt, false).await
+            yash_prompt::expand_posix(env, &prompt, context.is_first_line()).await
         })
     })));
 }

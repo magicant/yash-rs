@@ -168,6 +168,13 @@ impl WakerSet {
     pub fn clear(&mut self) {
         self.wakers.clear()
     }
+
+    /// Removes dead wakers from the set and returns `true` if any live waker
+    /// remains.
+    pub(crate) fn retain_alive(&mut self) -> bool {
+        self.wakers.retain(WakerEntry::is_alive);
+        !self.wakers.is_empty()
+    }
 }
 
 impl FromIterator<Weak<Cell<Option<Waker>>>> for WakerSet {
@@ -262,5 +269,22 @@ mod tests {
         assert_eq!(Rc::weak_count(&waker_4), 1);
         assert_eq!(Rc::weak_count(&waker_5), 1);
         assert_eq!(set.len(), 4);
+    }
+
+    #[test]
+    fn retain_alive_removes_dead_wakers() {
+        let mut set = WakerSet::new();
+        let waker_1 = Rc::new(Cell::new(Some(Waker::noop().clone())));
+        let waker_2 = Rc::new(Cell::new(Some(Waker::noop().clone())));
+        assert!(set.insert(Rc::downgrade(&waker_1)));
+        assert!(set.insert(Rc::downgrade(&waker_2)));
+
+        drop(waker_1);
+        assert!(set.retain_alive());
+        assert_eq!(set.len(), 1);
+
+        waker_2.take();
+        assert!(!set.retain_alive());
+        assert!(set.is_empty());
     }
 }

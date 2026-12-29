@@ -219,7 +219,7 @@ Below is a list of all shell options in yash-rs, with their long and short names
 
 **`notify`** (**`-b`**)
 : If set, the shell notifies you of background job completions and suspensions as soon as they occur. If unset, notifications are delayed until the next prompt. See [Job status change notifications](../interactive/job_control.md#job-status-change-notifications) for details.
-    - ⚠️ Currently has no effect in yash-rs. In the future, it will enable immediate notifications for background jobs.
+    - ⚠️ Partially implemented in yash-rs (since 3.9.1): immediate notifications currently occur only while the shell is waiting for a command line at a prompt, not while waiting for a foreground job or executing commands.
     - Only takes effect if `interactive` and `monitor` are enabled.
 
 **`pipefail`**

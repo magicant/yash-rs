@@ -20,6 +20,7 @@ use crate::command::Command as _;
 use crate::trap::run_traps_for_caught_signals;
 use crate::{Handle as _, Runtime};
 use std::cell::RefCell;
+use std::io::ErrorKind;
 use std::ops::ControlFlow::{Break, Continue};
 use yash_env::Env;
 use yash_env::parser::Mode;
@@ -111,8 +112,9 @@ pub async fn read_eval_loop<S: Runtime + 'static>(
 /// This function extends the [`read_eval_loop`] function to act as an
 /// interactive shell. The difference is that this function suppresses
 /// [`Interrupt`]s and continues the loop if the parser fails with a syntax
-/// error or if the command execution results in an interrupt. Note that I/O
-/// errors detected by the parser are not recovered from.
+/// error, if reading input fails with [`ErrorKind::Interrupted`], or if the
+/// command execution results in an interrupt. Other I/O errors detected by the
+/// parser are not recovered from.
 ///
 /// Also note that the following aspects of the interactive shell are *not*
 /// implemented in this function:
@@ -177,6 +179,17 @@ async fn read_eval_loop_impl<S: Runtime + 'static>(
             // Execute the command
             Ok(Some(command)) => (run_command(env, &command).await, true),
 
+            // Interrupted while reading input in an interactive shell
+            Err(error)
+                if is_interactive
+                    && matches!(
+                        &error.cause,
+                        ErrorCause::Io(io_error) if io_error.kind() == ErrorKind::Interrupted
+                    ) =>
+            {
+                (Break(Divert::Interrupt(None)), true)
+            }
+
             // Parser error
             Err(error) => {
                 let result = error.handle(env).await;
@@ -191,8 +204,11 @@ async fn read_eval_loop_impl<S: Runtime + 'static>(
                 if let Some(exit_status) = exit_status {
                     env.exit_status = exit_status;
                 }
+                if env.sigint_has_default_action() {
+                    env.traps.take_signal_if_caught(S::SIGINT);
+                }
                 result = Continue(());
-                lexer.flush();
+                lexer.reset();
             }
         }
 
@@ -221,8 +237,7 @@ mod tests {
     use yash_env::option::Option::Verbose;
     use yash_env::option::State::On;
     use yash_env::system::Concurrent;
-    use yash_env::system::r#virtual::SIGUSR1;
-    use yash_env::system::r#virtual::VirtualSystem;
+    use yash_env::system::r#virtual::{SIGINT, SIGUSR1, VirtualSystem};
     use yash_env::test_helper::assert_stderr;
     use yash_env::test_helper::assert_stdout;
     use yash_env::trap::Action;
@@ -330,6 +345,60 @@ mod tests {
     }
 
     #[test]
+    fn command_interrupt_interactive_clears_pending_default_sigint() {
+        use yash_env::builtin::Builtin;
+        use yash_env::builtin::Type::Mandatory;
+        use yash_env::semantics::Field;
+
+        let mut env = Env::new_virtual();
+        env.traps
+            .enable_internal_dispositions_for_terminators(&env.system)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        env.builtins.insert(
+            "intr",
+            Builtin::new(
+                Mandatory,
+                |env: &mut Env<Rc<Concurrent<VirtualSystem>>>, _args: Vec<Field>| {
+                    Box::pin(async move {
+                        env.traps.catch_signal(SIGINT);
+                        yash_env::builtin::Result::with_exit_status_and_divert(
+                            ExitStatus::from(SIGINT),
+                            Break(Divert::Interrupt(Some(ExitStatus::from(SIGINT)))),
+                        )
+                    })
+                },
+            ),
+        );
+        // Run `intr` inside a trap action: outside a trap, `Command::execute`
+        // calls `run_traps_for_caught_signals` afterward, which would clear the
+        // pending SIGINT flag on its own and mask a regression in
+        // `read_eval_loop_impl`. Keep the input to a single line for the same
+        // reason.
+        env.traps
+            .set_action(
+                &env.system,
+                SIGUSR1,
+                Action::Command("intr".into()),
+                Location::dummy(""),
+                false,
+            )
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        env.traps.catch_signal(SIGUSR1);
+        let mut lexer = Lexer::with_code(":\n");
+        let ref_env = RefCell::new(&mut env);
+
+        let result = interactive_read_eval_loop(&ref_env, &mut lexer)
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Continue(()));
+        assert!(!env.traps.get_state(SIGINT).0.unwrap().pending);
+    }
+
+    #[test]
     fn command_other_divert_interactive() {
         // If the command execution results in a divert other than an interrupt in
         // interactive mode, the loop breaks
@@ -409,6 +478,39 @@ mod tests {
     }
 
     #[test]
+    fn eof_during_incomplete_command_continues_interactive_loop() {
+        struct ScriptedInput(std::collections::VecDeque<String>);
+        impl yash_syntax::input::Input for ScriptedInput {
+            async fn next_line(&mut self, _context: &Context) -> std::io::Result<String> {
+                Ok(self.0.pop_front().unwrap_or_default())
+            }
+        }
+
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        env.builtins.insert("echo", echo_builtin());
+        let input = ScriptedInput(
+            [
+                "if true; then\n".to_owned(),
+                String::new(),
+                "echo after\n".to_owned(),
+            ]
+            .into(),
+        );
+        let mut lexer = Lexer::new(Box::new(input));
+        let ref_env = RefCell::new(&mut env);
+
+        let result = interactive_read_eval_loop(&ref_env, &mut lexer)
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Continue(()));
+        assert_eq!(env.exit_status, ExitStatus::SUCCESS);
+        assert_stdout(&state, |stdout| assert_eq!(stdout, "after\n"));
+        assert_stderr(&state, |stderr| assert_ne!(stderr, ""));
+    }
+
+    #[test]
     fn input_error_aborts_loop() {
         struct BrokenInput;
         impl yash_syntax::input::Input for BrokenInput {
@@ -424,6 +526,86 @@ mod tests {
         let result = interactive_read_eval_loop(&ref_env, &mut lexer)
             .now_or_never()
             .unwrap();
+        assert_eq!(
+            result,
+            Break(Divert::Interrupt(Some(ExitStatus::READ_ERROR)))
+        );
+    }
+
+    #[test]
+    fn input_interrupted_discards_multiline_command_and_continues_interactive_loop() {
+        struct ScriptedInput(std::collections::VecDeque<std::io::Result<String>>);
+        impl yash_syntax::input::Input for ScriptedInput {
+            async fn next_line(&mut self, _context: &Context) -> std::io::Result<String> {
+                self.0.pop_front().unwrap_or_else(|| Ok(String::new()))
+            }
+        }
+
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        env.builtins.insert("echo", echo_builtin());
+        let input = ScriptedInput(
+            [
+                Ok("if true; then\n".to_owned()),
+                Ok("echo first\n".to_owned()),
+                Err(ErrorKind::Interrupted.into()),
+                Ok("echo second\n".to_owned()),
+            ]
+            .into(),
+        );
+        let mut lexer = Lexer::new(Box::new(input));
+        let ref_env = RefCell::new(&mut env);
+
+        let result = interactive_read_eval_loop(&ref_env, &mut lexer)
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Continue(()));
+        assert_eq!(env.exit_status, ExitStatus::SUCCESS);
+        assert_stdout(&state, |stdout| assert_eq!(stdout, "second\n"));
+        assert_stderr(&state, |stderr| assert_eq!(stderr, ""));
+    }
+
+    #[test]
+    fn input_interrupted_preserves_exit_status_in_interactive_loop() {
+        struct InterruptOnce(bool);
+        impl yash_syntax::input::Input for InterruptOnce {
+            async fn next_line(&mut self, _context: &Context) -> std::io::Result<String> {
+                if self.0 {
+                    self.0 = false;
+                    Err(ErrorKind::Interrupted.into())
+                } else {
+                    Ok(String::new())
+                }
+            }
+        }
+
+        let mut env = Env::new_virtual();
+        env.exit_status = ExitStatus(42);
+        let mut lexer = Lexer::new(Box::new(InterruptOnce(true)));
+        let ref_env = RefCell::new(&mut env);
+
+        let result = interactive_read_eval_loop(&ref_env, &mut lexer)
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Continue(()));
+        assert_eq!(env.exit_status, ExitStatus(42));
+    }
+
+    #[test]
+    fn input_interrupted_aborts_non_interactive_loop() {
+        struct InterruptedInput;
+        impl yash_syntax::input::Input for InterruptedInput {
+            async fn next_line(&mut self, _context: &Context) -> std::io::Result<String> {
+                Err(ErrorKind::Interrupted.into())
+            }
+        }
+
+        let mut env = Env::new_virtual();
+        let mut lexer = Lexer::new(Box::new(InterruptedInput));
+        let ref_env = RefCell::new(&mut env);
+
+        let result = read_eval_loop(&ref_env, &mut lexer).now_or_never().unwrap();
         assert_eq!(
             result,
             Break(Divert::Interrupt(Some(ExitStatus::READ_ERROR)))
