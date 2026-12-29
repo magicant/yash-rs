@@ -110,8 +110,16 @@ pub trait Input {
     /// remaining characters up to the EOF must be returned without a trailing newline. If there
     /// are no more characters at all, the returned line is empty.
     ///
-    /// Errors returned from this function are considered unrecoverable. Once an error is returned,
-    /// this function should not be called any more.
+    /// If an error occurs in the middle of a line and the implementation can recover from it, the
+    /// implementation should continue reading until the line is complete. Otherwise, this function
+    /// returns the error, discarding any characters already read for the line.
+    ///
+    /// An error of kind [`Interrupted`](std::io::ErrorKind::Interrupted) means that the current
+    /// line has been canceled. The caller may call this function again to continue reading. Only
+    /// the characters already read are discarded, so if the rest of the canceled line is still
+    /// available from the source, the next call returns it as a new line. For other errors, the
+    /// caller should not continue reading, since the next call might return the rest of the line
+    /// that could not be read completely.
     fn next_line(&mut self, context: &Context) -> impl Future<Output = Result>;
 }
 
