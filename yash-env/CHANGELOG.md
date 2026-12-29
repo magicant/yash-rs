@@ -27,6 +27,12 @@ A _private dependency_ is used internally and not visible to downstream users.
   when the `Interactive`, `Monitor`, and `Notify` options are all enabled, and
   returns `ErrorKind::Interrupted` on a default-action `SIGINT`.
 
+### Changed
+
+- `input::Input::next_line` may now be called again after it has returned an
+  error of kind `ErrorKind::Interrupted`, which means that the current line has
+  been canceled.
+
 ## [0.18.0] - 2026-12-27
 
 ### Added
