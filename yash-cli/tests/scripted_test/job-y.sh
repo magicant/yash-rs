@@ -48,6 +48,92 @@ __IN__
 __ERR__
 )
 
+printf "PS1='' PS2=''\n" >empty_ps1rc
+mkfifo bg_gate fg_gate err_fifo
+
+test_oE -e 0 'interactive shell reports job completion while waiting for foreground command (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+sh -c ': >bg_gate; cat fg_gate; echo after_fg'
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+after_fg
+__OUT__
+
+test_oE -e 0 'interactive shell reports job completion while waiting for foreground subshell (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+(: >bg_gate; cat fg_gate; echo after_subshell)
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+after_subshell
+__OUT__
+
+test_oE -e 0 'job completion notification follows redirected stderr (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc <<'END'
+{ cat bg_gate & } 2>/dev/null
+{ sh -c ': >bg_gate; cat fg_gate'; } 2>err_fifo
+echo after_redir
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+after_redir
+__OUT__
+
+test_oe -e 0 'job completion is not reported immediately when monitor is off (-ib +m)' -ib +m --rcfile=empty_ps1rc
+{ sleep 0 & } 2>/dev/null
+while kill -0 $! 2>/dev/null; do :; done
+(sleep 0 & wait)
+echo after_fg
+__IN__
+after_fg
+__OUT__
+__ERR__
+
+test_oe -e 0 'job completion is not reported immediately in subshell (-imb)' -imb --rcfile=empty_ps1rc
+(
+    { sleep 0 & } 2>/dev/null
+    while kill -0 $! 2>/dev/null; do :; done
+    (sleep 0 & wait)
+    echo after_sub
+)
+__IN__
+after_sub
+__OUT__
+__ERR__
+
 mkfifo sync
 
 # According to POSIX, a shell may, but is not required to, forget the job

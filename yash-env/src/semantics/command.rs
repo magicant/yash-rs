@@ -27,7 +27,7 @@ use crate::semantics::{ExitStatus, Field, Result};
 use crate::source::Location;
 use crate::source::pretty::{Report, ReportType, Snippet};
 use crate::subshell::{BlockSignals, Config};
-use crate::system::concurrency::WaitForSignals;
+use crate::system::concurrency::{WaitForSignals, WriteAll};
 use crate::system::resource::SetRlimit;
 use crate::system::{
     Close, Dup, Errno, Exec, Exit, Fork, GetPid, Open, SendSignal, SetPgid, ShellPath, TcSetPgrp,
@@ -277,6 +277,7 @@ where
         + TcSetPgrp
         + Wait
         + WaitForSignals
+        + WriteAll
         + 'static,
 {
     let utility = args[0].clone();

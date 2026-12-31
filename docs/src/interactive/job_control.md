@@ -292,7 +292,14 @@ $
 
 In this example, the `rm -r foo` job finishes while `rm -r bar` runs in the foreground. The background job's status change is automatically shown before the next prompt.
 
-(Since 3.9.1) When the [`notify`](../environment/options.md#notify--b) (`-b`) shell option is enabled, job status changes that occur while the shell is waiting for a command line at a prompt are reported immediately, and the prompt is printed again. (Immediate notification while waiting for a foreground job or executing commands is not yet implemented.)
+(Since 3.9.1) When the [`notify`](../environment/options.md#notify--b) (`-b`) shell option is enabled, job status changes are reported immediately:
+
+- while the shell is waiting for a command line at a prompt (after which the prompt is printed again), and
+- while the shell is waiting for a foreground job to finish.
+
+(Immediate notification while waiting for a command substitution or executing built-ins and non-blocking commands is not yet implemented.)
+
+Notifications are written to the current standard error. If standard error is redirected when a status change is reported, the notification is written to the redirected destination. Future versions of yash-rs may change this behavior to write notifications to the terminal (the original output destination) instead.
 
 Note that automatic notifications do not remove the reported job from the job list; jobs are only removed after their status is retrieved using the [`jobs`] or [`wait`] built-ins.
 

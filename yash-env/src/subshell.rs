@@ -49,6 +49,7 @@ use crate::system::Sigset as _;
 use crate::system::TcSetPgrp;
 use crate::system::Wait;
 use crate::system::concurrency::WaitForSignals;
+use crate::system::concurrency::WriteAll;
 use crate::system::resource::SetRlimit;
 use crate::trap::SignalSystem;
 use std::marker::PhantomData;
@@ -228,7 +229,7 @@ where
     /// to `env.jobs`. You have to do it for yourself if necessary.
     pub async fn start_and_wait(self, env: &mut Env<S>) -> Result<(Pid, ProcessResult), Errno>
     where
-        S: Wait,
+        S: Wait + WriteAll,
     {
         let (config, task) = self.into_config_and_task();
         config
