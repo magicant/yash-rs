@@ -21,11 +21,20 @@ A _private dependency_ is used internally and not visible to downstream users.
   descriptor or return caught signals without losing either.
 - `Env::report_job_status_changes`, which formats and prints status changes of
   jobs to standard error and clears their `state_changed` flags.
+- `Env::notifies_job_status`, which tests whether the shell should
+  immediately report job status changes (`Interactive`, `Monitor`, and `Notify`
+  all enabled, outside a subshell).
+- `Env::read_with_notify`, which reads from a file descriptor while immediately
+  reporting status changes of owned jobs when `Env::notifies_job_status` is
+  true.
+- `Env::wait_for_subshell_to_halt_with_notify`, which waits for a subshell to
+  terminate or suspend while immediately reporting status changes of other owned
+  jobs when `Env::notifies_job_status` is true.
 - `input::InteractiveFdReader`, an `Input` implementation for interactive shells
   that reads from a file descriptor, immediately reports job status changes
   (and re-prints the prompt via `prompt::GetPrompt`) while waiting for input
-  when the `Interactive`, `Monitor`, and `Notify` options are all enabled, and
-  returns `ErrorKind::Interrupted` on a default-action `SIGINT`.
+  when `Env::notifies_job_status` is true, and returns `ErrorKind::Interrupted`
+  on a default-action `SIGINT`.
 
 ### Changed
 

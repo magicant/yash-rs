@@ -56,7 +56,7 @@ use self::job::RunBlocking;
 use self::job::RunUnblocking;
 use self::option::On;
 use self::option::OptionSet;
-use self::option::{AllExport, ErrExit, Interactive, Monitor};
+use self::option::{AllExport, ErrExit, Interactive, Monitor, Notify};
 use self::semantics::Divert;
 use self::semantics::ExitStatus;
 use self::stack::Frame;
@@ -359,6 +359,58 @@ impl<S> Env<S> {
         event
     }
 
+    /// Reads from a file descriptor, reporting job status changes while waiting
+    /// if [`notifies_job_status`](Self::notifies_job_status) is true.
+    ///
+    /// When [`notifies_job_status`](Self::notifies_job_status) is false, this
+    /// function delegates directly to [`Read::read`]. When true, it enables the
+    /// internal disposition for `SIGCHLD`, polls and reports status changes of
+    /// owned jobs in `self.jobs` before blocking and whenever `SIGCHLD` arrives
+    /// while waiting for `fd`, and writes reports via
+    /// [`report_job_status_changes`](Self::report_job_status_changes) without
+    /// re-printing any prompt.
+    ///
+    /// As with [`read_or_wait_for_signals`](Self::read_or_wait_for_signals),
+    /// `S`'s [`Read::read`] implementation must be cancel-safe to avoid losing
+    /// input when a signal arrives first.
+    pub async fn read_with_notify(&mut self, fd: Fd, buffer: &mut [u8]) -> Result<usize, Errno>
+    where
+        S: Read + SignalSystem + Wait + WaitForSignals + WriteAll,
+    {
+        if !self.notifies_job_status() {
+            return self.system.read(fd, buffer).await;
+        }
+
+        self.traps
+            .enable_internal_disposition_for_sigchld(&self.system)
+            .await
+            .ok();
+        self.report_other_job_status_changes().await;
+
+        loop {
+            match self.read_or_wait_for_signals(fd, buffer).await {
+                ReadEvent::Read(result) => return result,
+                ReadEvent::Signals(signals) => {
+                    if signals.contains(&S::SIGCHLD) {
+                        self.report_other_job_status_changes().await;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn report_other_job_status_changes(&mut self)
+    where
+        S: Signals + Wait + WriteAll,
+    {
+        // Re-poll after each write: writing to stderr can block while a
+        // concurrent signal waiter consumes another job's SIGCHLD.
+        while {
+            self.update_other_job_statuses(None);
+            self.report_job_status_changes().await
+        } {}
+    }
+
     /// Returns signals that have been caught.
     ///
     /// This function is similar to
@@ -599,6 +651,71 @@ impl<S> Env<S> {
         }
     }
 
+    /// Waits for a subshell to terminate or suspend, reporting job status
+    /// changes while waiting if
+    /// [`notifies_job_status`](Self::notifies_job_status) is true.
+    ///
+    /// When [`notifies_job_status`](Self::notifies_job_status) is false, this
+    /// function delegates directly to
+    /// [`wait_for_subshell_to_halt`](Self::wait_for_subshell_to_halt). When
+    /// true, status changes of other owned jobs in `self.jobs` (excluding
+    /// `target` when `target` specifies a process or process group) are polled
+    /// and reported via
+    /// [`report_job_status_changes`](Self::report_job_status_changes) while
+    /// waiting.
+    pub async fn wait_for_subshell_to_halt_with_notify(
+        &mut self,
+        target: Pid,
+    ) -> Result<(Pid, ProcessResult), Errno>
+    where
+        S: SignalSystem + WaitForSignals + Wait + WriteAll,
+    {
+        if !self.notifies_job_status() {
+            return self.wait_for_subshell_to_halt(target).await;
+        }
+
+        self.traps
+            .enable_internal_disposition_for_sigchld(&self.system)
+            .await?;
+
+        let excluded_pid = if target.0 > 0 {
+            Some(target)
+        } else if target.0 < -1 {
+            Some(-target)
+        } else {
+            None
+        };
+
+        loop {
+            // Check `target` first so a missing target returns ECHILD even when
+            // other background jobs exist.
+            let mut halted = None;
+            while let Some((pid, state)) = self.system.wait(target)? {
+                self.jobs.update_status(pid, state);
+                if let ProcessState::Halted(result) = state {
+                    halted = Some((pid, result));
+                    break;
+                }
+            }
+
+            if excluded_pid.is_some() {
+                self.update_other_job_statuses(excluded_pid);
+            }
+            let reported = self.report_job_status_changes_except(excluded_pid).await;
+
+            if let Some(result) = halted {
+                return Ok(result);
+            }
+            // Re-poll after writing a report: writing to stderr can block while
+            // a concurrent signal waiter consumes `target`'s SIGCHLD.
+            if reported {
+                continue;
+            }
+
+            self.wait_for_signal(S::SIGCHLD).await;
+        }
+    }
+
     /// Wait for a subshell to terminate.
     ///
     /// This function is similar to
@@ -638,6 +755,28 @@ impl<S> Env<S> {
         }
     }
 
+    // Poll only owned alive jobs in `self.jobs` instead of `wait(Pid::ALL)` so
+    // unmanaged subshells (such as command substitutions) are not reaped before
+    // their callers wait for them.
+    fn update_other_job_statuses(&mut self, excluded_pid: Option<Pid>)
+    where
+        S: Wait,
+    {
+        let Some((max_index, _)) = self.jobs.iter().next_back() else {
+            return;
+        };
+        for index in 0..=max_index {
+            while let Some(job) = self.jobs.get(index)
+                && job.is_owned
+                && job.state.is_alive()
+                && Some(job.pid) != excluded_pid
+                && let Ok(Some((pid, state))) = self.system.wait(job.pid)
+            {
+                self.jobs.update_status(pid, state);
+            }
+        }
+    }
+
     /// Reports jobs whose status has changed since the last report.
     ///
     /// This function formats the status of every job in `self.jobs` whose
@@ -656,12 +795,19 @@ impl<S> Env<S> {
     where
         S: Signals + WriteAll,
     {
+        self.report_job_status_changes_except(None).await
+    }
+
+    async fn report_job_status_changes_except(&mut self, excluded_pid: Option<Pid>) -> bool
+    where
+        S: Signals + WriteAll,
+    {
         let mut accumulator = job::fmt::Accumulator::new();
         accumulator.current_job_index = self.jobs.current_job();
         accumulator.previous_job_index = self.jobs.previous_job();
         self.jobs
             .iter()
-            .filter(|(_, job)| job.state_changed)
+            .filter(|(_, job)| job.state_changed && Some(job.pid) != excluded_pid)
             .for_each(|(index, job)| accumulator.add(index, job, &self.system));
 
         if accumulator.indices_reported.is_empty() {
@@ -703,6 +849,22 @@ impl<S> Env<S> {
     #[must_use]
     pub fn controls_jobs(&self) -> bool {
         self.options.get(Monitor) == On && !self.stack.contains(&Frame::Subshell)
+    }
+
+    /// Tests whether the shell should immediately report job status changes.
+    ///
+    /// This function returns true if and only if:
+    ///
+    /// - the [`Interactive`], [`Monitor`], and [`Notify`] options are all `On`
+    ///   in `self.options`, and
+    /// - the current context is not in a subshell (no `Frame::Subshell` in
+    ///   `self.stack`).
+    #[must_use]
+    pub fn notifies_job_status(&self) -> bool {
+        [Interactive, Monitor, Notify]
+            .into_iter()
+            .all(|option| self.options.get(option) == On)
+            && !self.stack.contains(&Frame::Subshell)
     }
 
     /// Tests whether the SIGINT trap action is the default.
@@ -822,6 +984,7 @@ mod tests {
     use super::*;
     use crate::io::MIN_INTERNAL_FD;
     use crate::job::Job;
+    use crate::option::Off;
     use crate::source::Location;
     use crate::subshell::Config;
     use crate::system::Exit as _;
@@ -829,8 +992,11 @@ mod tests {
     use crate::system::Pipe as _;
     use crate::system::Sigset as _;
     use crate::system::r#virtual::Inode;
+    use crate::system::r#virtual::PIPE_SIZE;
+    use crate::system::r#virtual::Process;
     use crate::system::r#virtual::SIGCHLD;
     use crate::system::r#virtual::SIGUSR1;
+    use crate::system::r#virtual::SystemState;
     use crate::test_helper::assert_stderr;
     use crate::test_helper::in_virtual_system;
     use crate::trap::Action;
@@ -839,6 +1005,7 @@ mod tests {
     use futures_util::FutureExt as _;
     use std::cell::Cell;
     use std::cell::RefCell;
+    use std::str::from_utf8;
 
     #[test]
     fn wait_for_signal_remembers_signal_in_trap_set() {
@@ -1074,6 +1241,193 @@ mod tests {
         });
     }
 
+    fn finish_child_process(
+        state: &RefCell<SystemState>,
+        system: &Rc<Concurrent<VirtualSystem>>,
+        shell_pid: Pid,
+        child_pid: Pid,
+        exit_status: ExitStatus,
+    ) {
+        let mut child = Process::with_parent_and_group(shell_pid, child_pid);
+        let _ = child.set_state(ProcessState::exited(exit_status));
+        let mut state = state.borrow_mut();
+        state.processes.insert(child_pid, child);
+        let _ = state
+            .processes
+            .get_mut(&shell_pid)
+            .unwrap()
+            .raise_signal(SIGCHLD);
+        drop(state);
+        system.peek();
+    }
+
+    fn insert_child_process(state: &RefCell<SystemState>, shell_pid: Pid, child_pid: Pid) {
+        let child = Process::with_parent_and_group(shell_pid, child_pid);
+        state.borrow_mut().processes.insert(child_pid, child);
+    }
+
+    #[test]
+    fn wait_for_subshell_to_halt_with_notify_reports_other_job() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        insert_child_process(&state, shell_pid, Pid(10));
+        insert_child_process(&state, shell_pid, Pid(20));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut future = pin!(env.wait_for_subshell_to_halt_with_notify(Pid(20)));
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+
+        finish_child_process(&state, &concurrent, shell_pid, Pid(10), ExitStatus::SUCCESS);
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[1] + Done                 bg job\n");
+        });
+
+        finish_child_process(&state, &concurrent, shell_pid, Pid(20), ExitStatus(7));
+        assert_eq!(
+            future.poll(&mut cx),
+            Poll::Ready(Ok((Pid(20), ProcessResult::Exited(ExitStatus(7)))))
+        );
+    }
+
+    #[test]
+    fn wait_for_subshell_to_halt_with_notify_does_not_report_target_job() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        insert_child_process(&state, shell_pid, Pid(10));
+        insert_child_process(&state, shell_pid, Pid(20));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "other job".to_string();
+            job
+        });
+        env.jobs.insert({
+            let mut job = Job::new(Pid(20));
+            job.name = "fg job".to_string();
+            job
+        });
+
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut future = pin!(env.wait_for_subshell_to_halt_with_notify(Pid(20)));
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+
+        finish_child_process(&state, &concurrent, shell_pid, Pid(20), ExitStatus(5));
+        assert_eq!(
+            future.poll(&mut cx),
+            Poll::Ready(Ok((Pid(20), ProcessResult::Exited(ExitStatus(5)))))
+        );
+        assert_stderr(&state, |stderr| assert_eq!(stderr, ""));
+    }
+
+    #[test]
+    fn wait_for_subshell_to_halt_with_notify_returns_echild_for_nonexistent_target() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        insert_child_process(&state, shell_pid, Pid(10));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let result = env
+            .wait_for_subshell_to_halt_with_notify(Pid(99999))
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Err(Errno::ECHILD));
+    }
+
+    #[test]
+    fn wait_for_subshell_to_halt_with_notify_repolls_after_blocked_report() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+
+        let (err_reader, err_writer) = concurrent.pipe().unwrap();
+        concurrent.dup2(err_writer, Fd::STDERR).unwrap();
+        concurrent.close(err_writer).unwrap();
+        concurrent
+            .write_all(Fd::STDERR, &[b'x'; PIPE_SIZE])
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+
+        insert_child_process(&state, shell_pid, Pid(10));
+        insert_child_process(&state, shell_pid, Pid(20));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut wait_fut = pin!(env.wait_for_subshell_to_halt_with_notify(Pid(20)));
+        assert!(wait_fut.as_mut().poll(&mut cx).is_pending());
+
+        // Finishing Pid(10) starts a notification write that blocks on the full stderr pipe.
+        finish_child_process(&state, &concurrent, shell_pid, Pid(10), ExitStatus::SUCCESS);
+        assert!(wait_fut.as_mut().poll(&mut cx).is_pending());
+
+        // A concurrent signal waiter (like execute_builtin's sigint_fut) consumes Pid(20)'s SIGCHLD
+        // while wait_fut is still blocked writing the notification.
+        {
+            let mut sig_waiter = pin!(concurrent.wait_for_signals());
+            assert!(sig_waiter.as_mut().poll(&mut cx).is_pending());
+            finish_child_process(&state, &concurrent, shell_pid, Pid(20), ExitStatus(7));
+            assert!(sig_waiter.poll(&mut cx).is_ready());
+        }
+
+        // Drain the pipe so the blocked notification write completes.
+        let mut drain = [0; PIPE_SIZE];
+        assert_eq!(
+            concurrent.read(err_reader, &mut drain).now_or_never(),
+            Some(Ok(PIPE_SIZE))
+        );
+        concurrent.peek();
+
+        assert_eq!(
+            wait_fut.poll(&mut cx),
+            Poll::Ready(Ok((Pid(20), ProcessResult::Exited(ExitStatus(7)))))
+        );
+        let mut report = [0; 128];
+        let count = concurrent
+            .read(err_reader, &mut report)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        assert_eq!(&report[..count], b"[1] + Done                 bg job\n");
+    }
+
     #[test]
     fn update_all_subshell_statuses_without_subshells() {
         let mut env = Env::new_virtual();
@@ -1219,6 +1573,229 @@ mod tests {
     }
 
     #[test]
+    fn read_with_notify_reports_job_status_change_while_waiting() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        let (reader, writer) = concurrent.pipe().unwrap();
+        insert_child_process(&state, shell_pid, Pid(10));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut buffer = [0; 4];
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut future = pin!(env.read_with_notify(reader, &mut buffer));
+            assert!(future.as_mut().poll(&mut cx).is_pending());
+
+            finish_child_process(&state, &concurrent, shell_pid, Pid(10), ExitStatus::SUCCESS);
+            assert!(future.as_mut().poll(&mut cx).is_pending());
+            assert_stderr(&state, |stderr| {
+                assert_eq!(stderr, "[1] + Done                 bg job\n");
+            });
+
+            concurrent
+                .write_all(writer, b"ok")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            concurrent.peek();
+            assert_eq!(future.poll(&mut cx), Poll::Ready(Ok(2)));
+        }
+        assert_eq!(&buffer[..2], b"ok");
+    }
+
+    #[test]
+    fn read_with_notify_reports_already_changed_job_before_blocking() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        let (reader, _writer) = env.system.pipe().unwrap();
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state = ProcessState::exited(0);
+            job.state_changed = true;
+            job.name = "already done".to_string();
+            job
+        });
+
+        let mut buffer = [0; 4];
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut future = pin!(env.read_with_notify(reader, &mut buffer));
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[1] + Done                 already done\n");
+        });
+    }
+
+    #[test]
+    fn read_with_notify_does_not_report_when_notify_is_off() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        let (reader, _writer) = concurrent.pipe().unwrap();
+        insert_child_process(&state, shell_pid, Pid(10));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut buffer = [0; 4];
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut future = pin!(env.read_with_notify(reader, &mut buffer));
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+
+        finish_child_process(&state, &concurrent, shell_pid, Pid(10), ExitStatus::SUCCESS);
+        assert!(future.poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| assert_eq!(stderr, ""));
+    }
+
+    #[test]
+    fn read_with_notify_does_not_reap_unmanaged_subshell() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        let (reader, writer) = concurrent.pipe().unwrap();
+        insert_child_process(&state, shell_pid, Pid(10));
+        insert_child_process(&state, shell_pid, Pid(20));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut buffer = [0; 4];
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut future = pin!(env.read_with_notify(reader, &mut buffer));
+            assert!(future.as_mut().poll(&mut cx).is_pending());
+
+            finish_child_process(&state, &concurrent, shell_pid, Pid(20), ExitStatus(42));
+            finish_child_process(&state, &concurrent, shell_pid, Pid(10), ExitStatus::SUCCESS);
+            assert!(future.as_mut().poll(&mut cx).is_pending());
+            assert_stderr(&state, |stderr| {
+                assert_eq!(stderr, "[1] + Done                 bg job\n");
+            });
+
+            concurrent
+                .write_all(writer, b"x")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            concurrent.peek();
+            assert_eq!(future.poll(&mut cx), Poll::Ready(Ok(1)));
+        }
+
+        let result = env
+            .wait_for_subshell_to_halt(Pid(20))
+            .now_or_never()
+            .unwrap();
+        assert_eq!(result, Ok((Pid(20), ProcessResult::Exited(ExitStatus(42)))));
+    }
+
+    #[test]
+    fn read_with_notify_repolls_jobs_after_blocked_report() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+
+        let (err_reader, err_writer) = concurrent.pipe().unwrap();
+        concurrent.dup2(err_writer, Fd::STDERR).unwrap();
+        concurrent.close(err_writer).unwrap();
+        concurrent
+            .write_all(Fd::STDERR, &[b'x'; PIPE_SIZE])
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+
+        let (in_reader, _in_writer) = concurrent.pipe().unwrap();
+        insert_child_process(&state, shell_pid, Pid(10));
+        insert_child_process(&state, shell_pid, Pid(11));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "job 1".to_string();
+            job
+        });
+        let job2_index = env.jobs.insert({
+            let mut job = Job::new(Pid(11));
+            job.state_changed = false;
+            job.name = "job 2".to_string();
+            job
+        });
+
+        let mut buffer = [0; 4];
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut read_fut = pin!(env.read_with_notify(in_reader, &mut buffer));
+            assert!(read_fut.as_mut().poll(&mut cx).is_pending());
+
+            // Finishing Pid(10) starts a notification write that blocks on the full stderr pipe.
+            finish_child_process(&state, &concurrent, shell_pid, Pid(10), ExitStatus::SUCCESS);
+            assert!(read_fut.as_mut().poll(&mut cx).is_pending());
+
+            // A concurrent signal waiter consumes Pid(11)'s SIGCHLD while the write is blocked.
+            {
+                let mut sig_waiter = pin!(concurrent.wait_for_signals());
+                assert!(sig_waiter.as_mut().poll(&mut cx).is_pending());
+                finish_child_process(&state, &concurrent, shell_pid, Pid(11), ExitStatus::SUCCESS);
+                assert!(sig_waiter.poll(&mut cx).is_ready());
+            }
+
+            // Drain the pipe so the blocked write completes, then poll read_fut again.
+            let mut drain = [0; PIPE_SIZE];
+            assert_eq!(
+                concurrent.read(err_reader, &mut drain).now_or_never(),
+                Some(Ok(PIPE_SIZE))
+            );
+            concurrent.peek();
+            assert!(read_fut.as_mut().poll(&mut cx).is_pending());
+        }
+
+        let mut reports = [0; 256];
+        let count = concurrent
+            .read(err_reader, &mut reports)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        let reports = from_utf8(&reports[..count]).unwrap();
+        assert_eq!(
+            reports,
+            "[1] + Done                 job 1\n[2] - Done                 job 2\n"
+        );
+        assert!(!env.jobs[job2_index].state_changed);
+    }
+
+    #[test]
     fn report_job_status_changes_returns_false_when_no_jobs_changed() {
         let system = VirtualSystem::new();
         let state = Rc::clone(&system.state);
@@ -1254,6 +1831,26 @@ mod tests {
         assert_stderr(&state, |stderr| {
             assert_eq!(stderr, "[1] + Done                 echo ok\n");
         });
+    }
+
+    #[test]
+    fn notifies_job_status_conditions() {
+        let mut env = Env::new_virtual();
+        assert!(!env.notifies_job_status());
+
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        assert!(env.notifies_job_status());
+
+        for option in [Interactive, Monitor, Notify] {
+            env.options.set(option, Off);
+            assert!(!env.notifies_job_status(), "{option:?} off");
+            env.options.set(option, On);
+        }
+
+        let env = env.push_frame(Frame::Subshell);
+        assert!(!env.notifies_job_status());
     }
 
     #[test]
