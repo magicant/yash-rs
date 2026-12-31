@@ -35,22 +35,29 @@ use yash_env::job::ProcessState;
 use yash_env::option::State;
 use yash_env::semantics::ExitStatus;
 use yash_env::system::Wait;
-use yash_env::system::concurrency::WaitForSignals;
+use yash_env::system::concurrency::{WaitForSignals, WriteAll};
 use yash_env::trap::SignalSystem;
 
 /// Waits while the given job is running.
 ///
-/// This function keeps calling [`wait_for_any_job_or_trap`] until the given
-/// closure returns [`ControlFlow::Break`], whose value is returned from this
-/// function.
+/// This function polls subshell statuses via
+/// [`Env::update_all_subshell_statuses`], reports changed jobs via
+/// [`Env::report_job_status_changes`] when [`Env::notifies_job_status`] is
+/// true, checks `job_status`, and keeps calling [`wait_for_any_job_or_trap`]
+/// until `job_status` returns [`ControlFlow::Break`], whose value is returned
+/// from this function.
 pub async fn wait_while_running<S>(
     env: &mut Env<S>,
     job_status: &mut dyn FnMut(&mut JobList) -> ControlFlow<ExitStatus>,
 ) -> Result<ExitStatus, Error>
 where
-    S: SignalSystem + Wait + WaitForSignals + 'static,
+    S: SignalSystem + Wait + WaitForSignals + WriteAll + 'static,
 {
     loop {
+        env.update_all_subshell_statuses();
+        if env.notifies_job_status() {
+            env.report_job_status_changes().await;
+        }
         if let ControlFlow::Break(exit_status) = job_status(&mut env.jobs) {
             return Ok(exit_status);
         }

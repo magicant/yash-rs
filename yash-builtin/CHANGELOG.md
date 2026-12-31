@@ -17,6 +17,14 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 ### Changed
 
+- The `fg`, `read` (`read::main` and `read::input::read`), and `wait`
+  (`wait::main`, `wait::Command::execute`, and `wait::status::wait_while_running`)
+  built-ins now immediately report status changes of owned background jobs while
+  waiting when `Env::notifies_job_status` is true. `wait` reports both awaited
+  and other jobs as they finish.
+- `read::main` and `read::input::read` now require
+  `S: SignalSystem + Wait + WaitForSignals`, and
+  `wait::status::wait_while_running` now requires `S: WriteAll`.
 - Public dependency versions:
     - yash-env 0.18.0 → 0.19.0
     - yash-semantics (optional) 0.22.0 → 0.23.0

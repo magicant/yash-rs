@@ -133,6 +133,83 @@ notified:[1] + Done                 cat bg_gate
 after_redir
 __OUT__
 
+mkfifo read_in wait_started fg_started job1_gate job2_gate
+
+test_oE -e 0 'interactive shell reports job completion while read built-in waits (-b)'
+{
+    exec 4>read_in
+    : >bg_gate
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    echo hello >&4
+    exec 4>&-
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+IFS= read -r v <read_in
+printf 'read:%s\n' "$v"
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+read:hello
+__OUT__
+
+test_oE -e 0 'interactive shell reports other job completion while wait built-in waits (-b)'
+{
+    cat wait_started >/dev/null
+    : >job2_gate
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >job1_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat job1_gate & } 2>/dev/null
+{ cat job2_gate & } 2>/dev/null
+: >wait_started
+wait %1
+echo after_wait >&2
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[2] - Done                 cat job2_gate
+[1] + Done                 cat job1_gate
+after_wait
+__OUT__
+
+test_oE -e 0 'interactive shell reports other job completion while fg built-in waits (-b)'
+{
+    cat fg_started >/dev/null
+    : >job2_gate
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >job1_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat job1_gate & } 2>/dev/null
+{ cat job2_gate & } 2>/dev/null
+: >fg_started
+fg %1 >/dev/null
+echo after_fg_builtin
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[2] - Done                 cat job2_gate
+after_fg_builtin
+__OUT__
+
 test_oe -e 0 'job completion is not reported immediately when monitor is off (-ib +m)' -ib +m --rcfile=empty_ps1rc
 { sleep 0 & } 2>/dev/null
 while kill -0 $! 2>/dev/null; do :; done

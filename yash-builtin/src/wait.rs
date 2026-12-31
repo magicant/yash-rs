@@ -75,7 +75,7 @@ impl Command {
     /// If `indexes` is empty, waits for all jobs.
     async fn await_jobs<S, I>(env: &mut Env<S>, indexes: I) -> Result<ExitStatus, core::Error>
     where
-        S: SignalSystem + Wait + WaitForSignals + 'static,
+        S: SignalSystem + Wait + WaitForSignals + WriteAll + 'static,
         I: IntoIterator<Item = Option<usize>>,
     {
         // Currently, we ignore the job control option as required by POSIX.
@@ -161,13 +161,13 @@ mod tests {
     use futures_util::poll;
     use std::pin::pin;
     use std::rc::Rc;
-    use std::task::Poll;
-    use yash_env::job::{Job, ProcessResult};
+    use std::task::{Context, Poll, Waker};
+    use yash_env::job::{Job, ProcessResult, ProcessState};
     use yash_env::option::Option::Portable;
-    use yash_env::option::{Monitor, On};
+    use yash_env::option::{Interactive, Monitor, Notify, On};
     use yash_env::subshell::Config;
-    use yash_env::system::r#virtual::SIGSTOP;
-    use yash_env::system::r#virtual::VirtualSystem;
+    use yash_env::system::concurrency::Select as _;
+    use yash_env::system::r#virtual::{Process, SIGCHLD, SIGSTOP, VirtualSystem};
     use yash_env::system::{Concurrent, GetPid, SendSignal};
     use yash_env::test_helper::{assert_stderr, in_virtual_system, stub_tty};
     use yash_env::trap::RunSignalTrapIfCaught;
@@ -278,5 +278,174 @@ mod tests {
         assert_stderr(&state, |stderr| {
             assert!(stderr.contains("ambiguous job ID"), "stderr = {stderr:?}");
         });
+    }
+
+    #[test]
+    fn wait_reports_other_and_target_jobs_as_they_finish() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        stub_run_signal_trap_if_caught(&mut env);
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        {
+            let mut s = state.borrow_mut();
+            s.processes
+                .insert(Pid(10), Process::with_parent_and_group(shell_pid, Pid(10)));
+            s.processes
+                .insert(Pid(20), Process::with_parent_and_group(shell_pid, Pid(20)));
+        }
+        let target_index = env.jobs.insert({
+            let mut job = Job::new(Pid(20));
+            job.state_changed = false;
+            job.name = "target".to_string();
+            job
+        });
+        let other_index = env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "other".to_string();
+            job
+        });
+
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut fut = pin!(main(&mut env, Field::dummies(["%1"])));
+            assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+
+            {
+                let mut s = state.borrow_mut();
+                let _ = s
+                    .processes
+                    .get_mut(&Pid(10))
+                    .unwrap()
+                    .set_state(ProcessState::exited(0));
+                let _ = s
+                    .processes
+                    .get_mut(&shell_pid)
+                    .unwrap()
+                    .raise_signal(SIGCHLD);
+            }
+            concurrent.peek();
+            assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+            assert_stderr(&state, |stderr| {
+                assert_eq!(stderr, "[2] - Done                 other\n");
+            });
+
+            {
+                let mut s = state.borrow_mut();
+                let _ = s
+                    .processes
+                    .get_mut(&Pid(20))
+                    .unwrap()
+                    .set_state(ProcessState::exited(5));
+                let _ = s
+                    .processes
+                    .get_mut(&shell_pid)
+                    .unwrap()
+                    .raise_signal(SIGCHLD);
+            }
+            concurrent.peek();
+            assert_eq!(fut.poll(&mut cx), Poll::Ready(ExitStatus(5).into()));
+        }
+        assert_stderr(&state, |stderr| {
+            assert_eq!(
+                stderr,
+                "[2] - Done                 other\n\
+                 [1] + Done(5)              target\n",
+            );
+        });
+        assert_eq!(env.jobs.get(target_index), None);
+        assert!(!env.jobs.get(other_index).unwrap().state_changed);
+    }
+
+    #[test]
+    fn wait_without_operands_reports_jobs_as_they_finish() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        stub_run_signal_trap_if_caught(&mut env);
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        {
+            let mut s = state.borrow_mut();
+            s.processes
+                .insert(Pid(10), Process::with_parent_and_group(shell_pid, Pid(10)));
+            s.processes
+                .insert(Pid(20), Process::with_parent_and_group(shell_pid, Pid(20)));
+        }
+        env.jobs.insert({
+            let mut job = Job::new(Pid(20));
+            job.state_changed = false;
+            job.name = "first".to_string();
+            job
+        });
+        let second_index = env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "second".to_string();
+            job
+        });
+
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut fut = pin!(main(&mut env, vec![]));
+            assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+
+            {
+                let mut s = state.borrow_mut();
+                let _ = s
+                    .processes
+                    .get_mut(&Pid(10))
+                    .unwrap()
+                    .set_state(ProcessState::exited(0));
+                let _ = s
+                    .processes
+                    .get_mut(&shell_pid)
+                    .unwrap()
+                    .raise_signal(SIGCHLD);
+            }
+            concurrent.peek();
+            assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+        }
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[2] - Done                 second\n");
+        });
+        assert!(!env.jobs.get(second_index).unwrap().state_changed);
+
+        {
+            let mut fut = pin!(main(&mut env, vec![]));
+            assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+
+            {
+                let mut s = state.borrow_mut();
+                let _ = s
+                    .processes
+                    .get_mut(&Pid(20))
+                    .unwrap()
+                    .set_state(ProcessState::exited(0));
+                let _ = s
+                    .processes
+                    .get_mut(&shell_pid)
+                    .unwrap()
+                    .raise_signal(SIGCHLD);
+            }
+            concurrent.peek();
+            assert_eq!(fut.poll(&mut cx), Poll::Ready(ExitStatus::SUCCESS.into()));
+        }
+        assert_stderr(&state, |stderr| {
+            assert_eq!(
+                stderr,
+                "[2] - Done                 second\n\
+                 [1] + Done                 first\n",
+            );
+        });
+        assert_eq!(env.jobs.len(), 0);
     }
 }
