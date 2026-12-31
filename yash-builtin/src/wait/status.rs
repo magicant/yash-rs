@@ -29,6 +29,7 @@ use super::core::Error;
 use super::core::wait_for_any_job_or_trap;
 use std::ops::ControlFlow;
 use yash_env::Env;
+use yash_env::job::Job;
 use yash_env::job::JobList;
 use yash_env::job::ProcessResult;
 use yash_env::job::ProcessState;
@@ -109,24 +110,36 @@ pub fn job_status(
     }
 }
 
+fn job_is_running(job: &Job, job_control: State) -> bool {
+    job.is_owned
+        && match job.state {
+            ProcessState::Running => true,
+            ProcessState::Halted(ProcessResult::Stopped(_)) => !bool::from(job_control),
+            ProcessState::Halted(_) => false,
+        }
+}
+
 /// Returns a closure that tests if any job is running.
 ///
-/// The closure applies [`job_status`] to each job in the job list. If all jobs
-/// have finished, the closure returns [`ControlFlow::Break`] with the exit
-/// status of 0. Otherwise, the closure returns [`ControlFlow::Continue`].
+/// If any owned job is still running, the closure returns
+/// [`ControlFlow::Continue`] without modifying the job list, so finished jobs
+/// remain available if waiting is interrupted. Once no owned job is running,
+/// the closure applies [`job_status`] to remove finished and disowned jobs and
+/// returns [`ControlFlow::Break`] with the exit status of 0.
 pub fn any_job_is_running(
     job_control: State,
 ) -> impl FnMut(&mut JobList) -> ControlFlow<ExitStatus> {
     move |jobs| {
-        let Some((max_index, _)) = jobs.iter().next_back() else {
-            return ControlFlow::Break(ExitStatus::SUCCESS);
-        };
-
-        if (0..=max_index).all(|index| job_status(index, job_control)(jobs).is_break()) {
-            ControlFlow::Break(ExitStatus::SUCCESS)
-        } else {
-            ControlFlow::Continue(())
+        if jobs.iter().any(|(_, job)| job_is_running(job, job_control)) {
+            return ControlFlow::Continue(());
         }
+
+        if let Some((max_index, _)) = jobs.iter().next_back() {
+            for index in 0..=max_index {
+                _ = job_status(index, job_control)(jobs);
+            }
+        }
+        ControlFlow::Break(ExitStatus::SUCCESS)
     }
 }
 
@@ -307,6 +320,7 @@ mod tests {
             any_job_is_running(Off)(&mut jobs),
             ControlFlow::Break(ExitStatus::SUCCESS),
         );
+        assert_eq!(jobs.len(), 0);
 
         let mut job = Job::new(Pid(456));
         job.state = ProcessState::exited(42);
@@ -316,6 +330,7 @@ mod tests {
             any_job_is_running(On)(&mut jobs),
             ControlFlow::Break(ExitStatus::SUCCESS),
         );
+        assert_eq!(jobs.len(), 0);
     }
 
     #[test]
@@ -338,5 +353,32 @@ mod tests {
         jobs.insert(job);
 
         assert_eq!(any_job_is_running(On)(&mut jobs), ControlFlow::Continue(()));
+    }
+
+    #[test]
+    fn any_job_is_running_keeps_exited_jobs_while_another_job_runs() {
+        let mut jobs = JobList::new();
+        let mut done_before_job = Job::new(Pid(123));
+        done_before_job.state = ProcessState::exited(3);
+        let done_before = jobs.insert(done_before_job);
+        let running = jobs.insert(Job::new(Pid(456)));
+        let mut done_after_job = Job::new(Pid(789));
+        done_after_job.state = ProcessState::exited(5);
+        let done_after = jobs.insert(done_after_job);
+
+        assert_eq!(
+            any_job_is_running(Off)(&mut jobs),
+            ControlFlow::Continue(())
+        );
+        assert!(jobs.get(done_before).is_some());
+        assert!(jobs.get(running).is_some());
+        assert!(jobs.get(done_after).is_some());
+
+        jobs.update_status(Pid(456), ProcessState::exited(0));
+        assert_eq!(
+            any_job_is_running(Off)(&mut jobs),
+            ControlFlow::Break(ExitStatus::SUCCESS)
+        );
+        assert_eq!(jobs.len(), 0);
     }
 }

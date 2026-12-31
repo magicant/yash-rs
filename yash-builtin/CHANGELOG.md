@@ -25,6 +25,9 @@ A _private dependency_ is used internally and not visible to downstream users.
 - `read::main` and `read::input::read` now require
   `S: SignalSystem + Wait + WaitForSignals`, and
   `wait::status::wait_while_running` now requires `S: WriteAll`.
+- `wait::status::any_job_is_running` now leaves finished jobs in the job list
+  until no owned job is running, so jobs that finished before `wait` is
+  interrupted are not lost.
 - Public dependency versions:
     - yash-env 0.18.0 → 0.19.0
     - yash-semantics (optional) 0.22.0 → 0.23.0

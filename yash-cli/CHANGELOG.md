@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now returns to the prompt after reporting the syntax error instead of exiting
   the shell.
 
+### Fixed
+
+- The `wait` built-in without operands no longer discards the exit statuses of
+  jobs that have already finished when it is interrupted by a signal while other
+  jobs are still running.
+
 ## [3.9.0] - 2026-12-27
 
 ### Added
