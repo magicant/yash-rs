@@ -20,6 +20,9 @@ A _private dependency_ is used internally and not visible to downstream users.
 - Command substitution expansion now immediately reports status changes of owned
   background jobs while waiting for output and termination when
   `Env::notifies_job_status` is true.
+- Interruptible built-in execution now prioritizes a ready default-action
+  `SIGINT` before polling the built-in future so ready input is not consumed
+  before interrupting.
 - `interactive_read_eval_loop` now calls `Lexer::reset` instead of
   `Lexer::flush` when recovering from a syntax error or interrupt, clearing
   end-of-input and input-error states so reading can continue (for example,

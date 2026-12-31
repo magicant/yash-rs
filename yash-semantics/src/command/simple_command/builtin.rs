@@ -121,11 +121,14 @@ pub async fn execute_builtin<S: Runtime + 'static>(
                 }
             });
 
-            // These futures live only in this inner scope so that the borrow
-            // of `caught` and `env` ends before they are used again below.
-            match select(builtin_fut, sigint_fut).await {
-                SelectResult::Left((result, _sigint_fut)) => Some(result),
-                SelectResult::Right(((), _builtin_fut)) => None,
+            // Poll `sigint_fut` first: on the initial poll it creates a fresh
+            // signal waiter and returns Pending so `builtin_fut` starts
+            // immediately, while on subsequent wakeups a ready SIGINT
+            // interrupts before `builtin_fut` (e.g. `read_with_notify`) can
+            // ignore non-SIGCHLD signals and consume ready input.
+            match select(sigint_fut, builtin_fut).await {
+                SelectResult::Left(((), _builtin_fut)) => None,
+                SelectResult::Right((result, _sigint_fut)) => Some(result),
             }
         };
 
@@ -160,18 +163,28 @@ mod tests {
     use std::pin::Pin;
     use std::rc::Rc;
     use std::str::from_utf8;
+    use std::task::{Context, Poll, Waker};
     use yash_env::VirtualSystem;
     use yash_env::builtin::Type::{Elective, Extension, Mandatory, Special, Substitutive};
+    use yash_env::io::Fd;
     use yash_env::option::Interactive;
+    use yash_env::option::Monitor;
+    use yash_env::option::Notify;
     use yash_env::option::Portable;
     use yash_env::option::State::On;
     use yash_env::semantics::ExitStatus;
     use yash_env::stack::Frame;
+    use yash_env::system::Close as _;
     use yash_env::system::Concurrent;
+    use yash_env::system::Dup as _;
     use yash_env::system::Errno;
     use yash_env::system::Mode;
+    use yash_env::system::Pipe as _;
+    use yash_env::system::Read as _;
     use yash_env::system::SendSignal as _;
     use yash_env::system::Signals as _;
+    use yash_env::system::concurrency::Select as _;
+    use yash_env::system::concurrency::WriteAll as _;
     use yash_env::system::r#virtual::FileBody;
     use yash_env::system::r#virtual::Inode;
     use yash_env::system::r#virtual::SIGINT;
@@ -562,5 +575,71 @@ mod tests {
         assert_stderr(&state, |stderr| {
             assert_eq!(stderr, "foo=bar echo hello 1>/dev/null\n");
         });
+    }
+
+    #[test]
+    fn sigint_interrupts_before_ready_input_in_builtin() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        let (reader, writer) = concurrent.pipe().unwrap();
+        env.system.dup2(reader, Fd::STDIN).unwrap();
+        env.system.close(reader).unwrap();
+
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        env.traps
+            .enable_internal_dispositions_for_terminators(&env.system)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        env.builtins.insert(
+            "read_one",
+            Builtin::new(Mandatory, |env, _args| {
+                Box::pin(async move {
+                    let mut buf = [0; 1];
+                    _ = env.read_with_notify(Fd::STDIN, &mut buf).await;
+                    yash_env::builtin::Result::default()
+                })
+            }),
+        );
+
+        let command: syntax::SimpleCommand = "read_one".parse().unwrap();
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut execute_fut = pin!(command.execute(&mut env));
+            assert_eq!(execute_fut.as_mut().poll(&mut cx), Poll::Pending);
+
+            concurrent
+                .write_all(writer, b"a")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            let _ = state
+                .borrow_mut()
+                .processes
+                .get_mut(&shell_pid)
+                .unwrap()
+                .raise_signal(SIGINT);
+            concurrent.peek();
+
+            assert_eq!(
+                execute_fut.poll(&mut cx),
+                Poll::Ready(Break(Divert::Interrupt(Some(ExitStatus::from(SIGINT)))))
+            );
+        }
+
+        let mut buf = [0; 1];
+        let count = env
+            .system
+            .read(Fd::STDIN, &mut buf)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(buf, *b"a");
     }
 }
