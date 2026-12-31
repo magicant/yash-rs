@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In an interactive shell with job control and the `notify` (`-b`) option
   enabled, background job status changes are now reported immediately while
   waiting for a command line at a prompt (followed by re-printing the prompt)
-  and while waiting for a foreground job.
+  and while waiting for a foreground job or command substitution.
 
 ### Changed
 

@@ -17,6 +17,9 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 ### Changed
 
+- Command substitution expansion now immediately reports status changes of owned
+  background jobs while waiting for output and termination when
+  `Env::notifies_job_status` is true.
 - `interactive_read_eval_loop` now calls `Lexer::reset` instead of
   `Lexer::flush` when recovering from a syntax error or interrupt, clearing
   end-of-input and input-error states so reading can continue (for example,

@@ -295,9 +295,9 @@ In this example, the `rm -r foo` job finishes while `rm -r bar` runs in the fore
 (Since 3.9.1) When the [`notify`](../environment/options.md#notify--b) (`-b`) shell option is enabled, job status changes are reported immediately:
 
 - while the shell is waiting for a command line at a prompt (after which the prompt is printed again), and
-- while the shell is waiting for a foreground job to finish.
+- while the shell is waiting for a foreground job or [command substitution] to finish.
 
-(Immediate notification while waiting for a command substitution or executing built-ins and non-blocking commands is not yet implemented.)
+(Immediate notification while executing built-ins and non-blocking commands is not yet implemented.)
 
 Notifications are written to the current standard error. If standard error is redirected when a status change is reported, the notification is written to the redirected destination. Future versions of yash-rs may change this behavior to write notifications to the terminal (the original output destination) instead.
 
@@ -364,6 +364,7 @@ In yash-rs, jobs are currently defined as subshells, whereas POSIX.1-2024 treats
 [`bg`]: ../builtins/bg.md
 [`bg` built-in]: ../builtins/bg.md
 [command prompt]: prompt.md
+[command substitution]: ../language/words/command_substitution.md
 [exit status]: ../language/commands/exit_status.md
 [`fg`]: ../builtins/fg.md
 [`fg` built-in]: ../builtins/fg.md

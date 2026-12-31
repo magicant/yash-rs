@@ -91,6 +91,27 @@ notified:[1] + Done                 cat bg_gate
 after_subshell
 __OUT__
 
+test_oE -e 0 'interactive shell reports job completion while waiting for command substitution (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+out=$(: >bg_gate; cat fg_gate; echo subst_done)
+printf '%s\n' "$out"
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+subst_done
+__OUT__
+
 test_oE -e 0 'job completion notification follows redirected stderr (-b)'
 {
     IFS= read -r line

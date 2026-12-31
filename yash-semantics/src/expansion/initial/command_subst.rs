@@ -35,7 +35,8 @@ use yash_env::subshell::Config;
 use yash_env::subshell::JobControl;
 use yash_env::system::concurrency::ReadAll;
 use yash_env::system::concurrency::WaitForSignals;
-use yash_env::system::{Close, Errno, Wait};
+use yash_env::system::concurrency::WriteAll;
+use yash_env::system::{Close, Errno, Read, Wait};
 use yash_env::trap::SignalSystem;
 use yash_syntax::parser::lex::Lexer;
 use yash_syntax::source::Location;
@@ -114,7 +115,7 @@ async fn expand_common<S>(
     env: &mut Env<'_, S>,
 ) -> Result<Phrase, Error>
 where
-    S: Close + ReadAll + SignalSystem + Wait + WaitForSignals,
+    S: Close + Read + ReadAll + SignalSystem + Wait + WaitForSignals + WriteAll,
 {
     // See if the subshell has successfully started
     let pid = match subshell_result {
@@ -138,12 +139,19 @@ where
     // (In case of an error, we will use whatever we have read so far and ignore the error,
     // just like bash does.)
     let mut result = Vec::new();
-    env.inner.system.read_all_to(reader, &mut result).await.ok();
+    if env.inner.notifies_job_status() {
+        let mut buffer = [0; 0x400];
+        while let Ok(count @ 1..) = env.inner.read_with_notify(reader, &mut buffer).await {
+            result.extend_from_slice(&buffer[..count]);
+        }
+    } else {
+        env.inner.system.read_all_to(reader, &mut result).await.ok();
+    }
     env.inner.system.close(reader).ok();
 
     // Wait for the subshell to terminate (ignoring intermediate stopped states)
     let process_result = loop {
-        match env.inner.wait_for_subshell_to_halt(pid).await {
+        match env.inner.wait_for_subshell_to_halt_with_notify(pid).await {
             Ok((_pid, result)) if result.is_stopped() => continue,
             Ok((_pid, result)) => break result,
             Err(errno) => {
@@ -196,16 +204,22 @@ mod tests {
     use super::*;
     use crate::tests::echo_builtin;
     use crate::tests::return_builtin;
+    use futures_executor::LocalPool;
     use futures_util::FutureExt as _;
-    use std::pin::Pin;
+    use std::pin::{Pin, pin};
+    use std::rc::Rc;
+    use std::task::{Context, Waker};
     use yash_env::builtin::Builtin;
-    use yash_env::option::Option::Interactive;
+    use yash_env::builtin::Type::Mandatory;
+    use yash_env::job::Job;
+    use yash_env::option::Option::{Interactive, Monitor, Notify};
     use yash_env::option::State::On;
     use yash_env::semantics::ExitStatus;
     use yash_env::semantics::Field;
-    use yash_env::system::r#virtual::SIGINT;
-    use yash_env::system::{GetPid, SendSignal};
-    use yash_env::test_helper::in_virtual_system;
+    use yash_env::system::concurrency::Select as _;
+    use yash_env::system::r#virtual::{SIGINT, VirtualSystem};
+    use yash_env::system::{Concurrent, GetPid, Pipe as _, SendSignal};
+    use yash_env::test_helper::{assert_stderr, in_virtual_system};
     use yash_env::trap::Action;
 
     #[test]
@@ -383,5 +397,146 @@ mod tests {
                 Some(ExitStatus::from(SIGINT))
             );
         })
+    }
+
+    #[test]
+    fn notifies_background_job_completion_while_waiting_for_output_and_exit() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut executor = LocalPool::new();
+        state.borrow_mut().executor = Some(Rc::new(executor.spawner()));
+        let mut env = yash_env::Env::with_system(Rc::new(Concurrent::new(system)));
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+
+        let concurrent = Rc::clone(&env.system);
+        let (bg_out_r, bg_out_w) = concurrent.pipe().unwrap();
+        let (bg_exit_r, bg_exit_w) = concurrent.pipe().unwrap();
+        let (subst_r, subst_w) = concurrent.pipe().unwrap();
+        let (subst_exit_r, subst_exit_w) = concurrent.pipe().unwrap();
+
+        env.builtins.insert(
+            "emit_and_wait",
+            Builtin::new(Mandatory, |env, args| {
+                Box::pin(async move {
+                    let subst_r = Fd(args[0].value.parse().unwrap());
+                    let subst_exit_r = Fd(args[1].value.parse().unwrap());
+                    let mut buf = [0; 1];
+                    _ = env.system.read(subst_r, &mut buf).await;
+                    _ = env.system.write_all(Fd::STDOUT, b"subst_out").await;
+                    _ = env.system.close(Fd::STDOUT);
+                    _ = env.system.read(subst_exit_r, &mut buf).await;
+                    yash_env::builtin::Result::from(ExitStatus(17))
+                })
+            }),
+        );
+
+        let _bg_pids = executor.run_until(async {
+            let (pid1, _) = Config::new()
+                .start(&mut env, async move |env, _| {
+                    let mut buf = [0; 1];
+                    _ = env.system.read(bg_out_r, &mut buf).await;
+                })
+                .await
+                .unwrap();
+            let (pid2, _) = Config::new()
+                .start(&mut env, async move |env, _| {
+                    let mut buf = [0; 1];
+                    _ = env.system.read(bg_exit_r, &mut buf).await;
+                })
+                .await
+                .unwrap();
+            env.jobs.insert({
+                let mut job = Job::new(pid1);
+                job.state_changed = false;
+                job.name = "bg during read".to_string();
+                job
+            });
+            env.jobs.insert({
+                let mut job = Job::new(pid2);
+                job.state_changed = false;
+                job.name = "bg during wait".to_string();
+                job
+            });
+            (pid1, pid2)
+        });
+
+        let mut expansion_env = Env::new(&mut env);
+        let command = format!("emit_and_wait {} {}", subst_r.0, subst_exit_r.0);
+        let location = Location::dummy("loc");
+        let result = {
+            let mut fut = pin!(expand(command, location, &mut expansion_env));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(fut.as_mut().poll(&mut cx).is_pending());
+            executor.run_until_stalled();
+            concurrent.peek();
+
+            // Background job 1 finishes while reading command substitution stdout.
+            concurrent
+                .write_all(bg_out_w, b"x")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            concurrent.peek();
+            executor.run_until_stalled();
+            concurrent.peek();
+            assert!(fut.as_mut().poll(&mut cx).is_pending());
+            assert_stderr(&state, |stderr| {
+                assert_eq!(stderr, "[1] + Done                 bg during read\n");
+            });
+
+            // Unblock stdout write and EOF; command substitution child stays alive.
+            concurrent
+                .write_all(subst_w, b"x")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            concurrent.peek();
+            executor.run_until_stalled();
+            concurrent.peek();
+            assert!(fut.as_mut().poll(&mut cx).is_pending());
+
+            // Background job 2 finishes while waiting for command substitution exit.
+            concurrent
+                .write_all(bg_exit_w, b"x")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            concurrent.peek();
+            executor.run_until_stalled();
+            concurrent.peek();
+            assert!(fut.as_mut().poll(&mut cx).is_pending());
+            assert_stderr(&state, |stderr| {
+                assert_eq!(
+                    stderr,
+                    "[1] + Done                 bg during read\n\
+                     [2] - Done                 bg during wait\n"
+                );
+            });
+
+            concurrent
+                .write_all(subst_exit_w, b"x")
+                .now_or_never()
+                .unwrap()
+                .unwrap();
+            concurrent.peek();
+            executor.run_until_stalled();
+            concurrent.peek();
+            executor.run_until(fut)
+        };
+        let exit_status = expansion_env.last_command_subst_exit_status;
+
+        let expected = "subst_out"
+            .chars()
+            .map(|value| AttrChar {
+                value,
+                origin: Origin::SoftExpansion,
+                is_quoted: false,
+                is_quoting: false,
+            })
+            .collect();
+        assert_eq!(result, Ok(Phrase::Field(expected)));
+        assert_eq!(exit_status, Some(ExitStatus(17)));
     }
 }
