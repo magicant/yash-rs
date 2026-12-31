@@ -35,8 +35,9 @@ use crate::common::report::{merge_reports, report, report_simple};
 use yash_env::Env;
 use yash_env::semantics::ExitStatus;
 use yash_env::semantics::Field;
-use yash_env::system::concurrency::WriteAll;
-use yash_env::system::{Isatty, Read};
+use yash_env::system::concurrency::{WaitForSignals, WriteAll};
+use yash_env::system::{Isatty, Read, Wait};
+use yash_env::trap::SignalSystem;
 
 pub mod assigning;
 pub mod input;
@@ -95,7 +96,7 @@ pub struct Command {
 /// Entry point of the `read` built-in
 pub async fn main<S>(env: &mut Env<S>, args: Vec<Field>) -> crate::Result
 where
-    S: Isatty + Read + WriteAll + 'static,
+    S: Isatty + Read + SignalSystem + Wait + WaitForSignals + WriteAll + 'static,
 {
     let command = match syntax::parse(env, args) {
         Ok(WithHelp::Main(command)) => command,

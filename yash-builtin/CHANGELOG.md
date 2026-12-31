@@ -13,13 +13,24 @@ Terminology: A _public dependency_ is one that’s exposed through this crate’
 public API (e.g., re-exported types).
 A _private dependency_ is used internally and not visible to downstream users.
 
-## [0.27.1] - Unreleased
+## [0.28.0] - Unreleased
 
 ### Changed
 
+- The `fg`, `read` (`read::main` and `read::input::read`), and `wait`
+  (`wait::main`, `wait::Command::execute`, and `wait::status::wait_while_running`)
+  built-ins now immediately report status changes of owned background jobs while
+  waiting when `Env::notifies_job_status` is true. `wait` reports both awaited
+  and other jobs as they finish.
+- `read::main` and `read::input::read` now require
+  `S: SignalSystem + Wait + WaitForSignals`, and
+  `wait::status::wait_while_running` now requires `S: WriteAll`.
+- `wait::status::any_job_is_running` now leaves finished jobs in the job list
+  until no owned job is running, so jobs that finished before `wait` is
+  interrupted are not lost.
 - Public dependency versions:
-    - yash-env 0.18.0 → 0.18.1
-    - yash-semantics (optional) 0.22.0 → 0.22.1
+    - yash-env 0.18.0 → 0.19.0
+    - yash-semantics (optional) 0.22.0 → 0.23.0
 
 ## [0.27.0] - 2026-12-27
 
@@ -1406,7 +1417,7 @@ The `wait` built-in no longer treats suspended jobs as terminated jobs.
 
 - Initial implementation of the `yash-builtin` crate
 
-[0.27.1]: https://github.com/magicant/yash-rs/releases/tag/yash-builtin-0.27.1
+[0.28.0]: https://github.com/magicant/yash-rs/releases/tag/yash-builtin-0.28.0
 [0.27.0]: https://github.com/magicant/yash-rs/releases/tag/yash-builtin-0.27.0
 [0.26.2]: https://github.com/magicant/yash-rs/releases/tag/yash-builtin-0.26.2
 [0.26.1]: https://github.com/magicant/yash-rs/releases/tag/yash-builtin-0.26.1

@@ -22,7 +22,7 @@ use crate::Env;
 use crate::job::{Pid, ProcessResult, RunBlocking, RunUnblocking, tcsetpgrp_with_block};
 use crate::semantics::exit_or_raise;
 use crate::stack::Frame;
-use crate::system::concurrency::WaitForSignals;
+use crate::system::concurrency::{WaitForSignals, WriteAll};
 use crate::system::resource::SetRlimit;
 use crate::system::{
     Close, Dup, Errno, Exit, Fork, GetPid, Open, SendSignal, SetPgid, TcSetPgrp, Wait,
@@ -246,6 +246,9 @@ impl Config {
     /// to `env.jobs`. You have to do it for yourself if necessary.
     /// [`handle_job_status`](crate::job::handle_job_status) is a convenient
     /// helper for doing so.
+    ///
+    /// While waiting, this function reports status changes of other owned jobs
+    /// in `env.jobs` if [`Env::notifies_job_status`] is true.
     pub async fn start_and_wait<S, F>(
         // Why take `self` by value? See the comment in `start`.
         self,
@@ -269,12 +272,13 @@ impl Config {
             + TcSetPgrp
             + Wait
             + WaitForSignals
+            + WriteAll
             + 'static,
         F: AsyncFnOnce(&mut Env<S>, Option<JobControl>) + 'static,
     {
         let (pid, job_control) = self.start(env, task).await?;
         let result = loop {
-            let result = env.wait_for_subshell_to_halt(pid).await?.1;
+            let result = env.wait_for_subshell_to_halt_with_notify(pid).await?.1;
             if !result.is_stopped() || job_control.is_some() {
                 break result;
             }
@@ -296,20 +300,24 @@ impl Config {
 mod tests {
     use super::*;
     use crate::job::{Job, ProcessState};
-    use crate::option::Option::{Interactive, Monitor};
+    use crate::option::Option::{Interactive, Monitor, Notify};
     use crate::option::State::On;
     use crate::semantics::ExitStatus;
     use crate::source::Location;
+    use crate::system::concurrency::Select as _;
     use crate::system::r#virtual::{Inode, SystemState, VirtualSystem};
     use crate::system::r#virtual::{SIGCHLD, SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU};
-    use crate::system::{Concurrent, Disposition, Sigset as _};
-    use crate::test_helper::in_virtual_system;
+    use crate::system::{Concurrent, Disposition, Pipe as _, Read as _, Sigset as _};
+    use crate::test_helper::{assert_stderr, in_virtual_system};
     use crate::trap::Action;
     use assert_matches::assert_matches;
     use futures_executor::LocalPool;
+    use futures_util::FutureExt as _;
     use std::cell::Cell;
     use std::cell::RefCell;
+    use std::pin::pin;
     use std::rc::Rc;
+    use std::task::{Context, Waker};
 
     fn stub_tty(state: &RefCell<SystemState>) {
         state
@@ -876,5 +884,80 @@ mod tests {
             assert_eq!(child_process.disposition(SIGTTIN), Disposition::Default);
             assert_eq!(child_process.disposition(SIGTTOU), Disposition::Default);
         })
+    }
+
+    #[test]
+    fn start_and_wait_reports_background_job_completion() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut executor = LocalPool::new();
+        state.borrow_mut().executor = Some(Rc::new(executor.spawner()));
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        stub_tty(&state);
+
+        let concurrent = Rc::clone(&env.system);
+        let (bg_reader, bg_writer) = concurrent.pipe().unwrap();
+        let (fg_reader, fg_writer) = concurrent.pipe().unwrap();
+
+        let _bg_pid = executor.run_until(async {
+            let (pid, _) = Config::new()
+                .start(
+                    &mut env,
+                    async move |env: &mut Env<Rc<Concurrent<VirtualSystem>>>, _| {
+                        let mut buf = [0; 1];
+                        _ = env.system.read(bg_reader, &mut buf).await;
+                    },
+                )
+                .await
+                .unwrap();
+            env.jobs.insert({
+                let mut job = Job::new(pid);
+                job.state_changed = false;
+                job.name = "bg job".to_string();
+                job
+            });
+            pid
+        });
+
+        let mut wait_fut = pin!(Config::foreground().start_and_wait(
+            &mut env,
+            async move |env: &mut Env<Rc<Concurrent<VirtualSystem>>>, _| {
+                let mut buf = [0; 1];
+                _ = env.system.read(fg_reader, &mut buf).await;
+                env.exit_status = ExitStatus(7);
+            },
+        ));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(wait_fut.as_mut().poll(&mut cx).is_pending());
+        executor.run_until_stalled();
+        concurrent.peek();
+
+        // Finish the background job while the foreground subshell is still blocked.
+        concurrent
+            .write_all(bg_writer, b"x")
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        concurrent.peek();
+        executor.run_until_stalled();
+        concurrent.peek();
+        assert!(wait_fut.as_mut().poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[1] + Done                 bg job\n");
+        });
+
+        concurrent
+            .write_all(fg_writer, b"x")
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        concurrent.peek();
+        executor.run_until_stalled();
+        concurrent.peek();
+        let result = executor.run_until(wait_fut).unwrap();
+        assert_eq!(result.1, ProcessResult::Exited(ExitStatus(7)));
     }
 }

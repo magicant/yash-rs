@@ -48,6 +48,190 @@ __IN__
 __ERR__
 )
 
+printf "PS1='' PS2=''\n" >empty_ps1rc
+mkfifo bg_gate fg_gate err_fifo
+
+test_oE -e 0 'interactive shell reports job completion while waiting for foreground command (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+sh -c ': >bg_gate; cat fg_gate; echo after_fg'
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+after_fg
+__OUT__
+
+test_oE -e 0 'interactive shell reports job completion while waiting for foreground subshell (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+(: >bg_gate; cat fg_gate; echo after_subshell)
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+after_subshell
+__OUT__
+
+test_oE -e 0 'interactive shell reports job completion while waiting for command substitution (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+out=$(: >bg_gate; cat fg_gate; echo subst_done)
+printf '%s\n' "$out"
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+subst_done
+__OUT__
+
+test_oE -e 0 'job completion notification follows redirected stderr (-b)'
+{
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >fg_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc <<'END'
+{ cat bg_gate & } 2>/dev/null
+{ sh -c ': >bg_gate; cat fg_gate'; } 2>err_fifo
+echo after_redir
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+after_redir
+__OUT__
+
+mkfifo read_in wait_started fg_started job1_gate job2_gate
+
+test_oE -e 0 'interactive shell reports job completion while read built-in waits (-b)'
+{
+    exec 4>read_in
+    : >bg_gate
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    echo hello >&4
+    exec 4>&-
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat bg_gate & } 2>/dev/null
+IFS= read -r v <read_in
+printf 'read:%s\n' "$v"
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[1] + Done                 cat bg_gate
+read:hello
+__OUT__
+
+test_oE -e 0 'interactive shell reports other job completion while wait built-in waits (-b)'
+{
+    cat wait_started >/dev/null
+    : >job2_gate
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >job1_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat job1_gate & } 2>/dev/null
+{ cat job2_gate & } 2>/dev/null
+: >wait_started
+wait %1
+echo after_wait >&2
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[2] - Done                 cat job2_gate
+[1] + Done                 cat job1_gate
+after_wait
+__OUT__
+
+test_oE -e 0 'interactive shell reports other job completion while fg built-in waits (-b)'
+{
+    cat fg_started >/dev/null
+    : >job2_gate
+    IFS= read -r line
+    printf 'notified:%s\n' "$line"
+    : >job1_gate
+    cat
+} <err_fifo &
+watcher=$!
+"$TESTEE" -imb --rcfile=empty_ps1rc 2>err_fifo <<'END'
+{ cat job1_gate & } 2>/dev/null
+{ cat job2_gate & } 2>/dev/null
+: >fg_started
+fg %1 >/dev/null
+echo after_fg_builtin
+END
+status=$?
+wait "$watcher"
+exit "$status"
+__IN__
+notified:[2] - Done                 cat job2_gate
+after_fg_builtin
+__OUT__
+
+test_oe -e 0 'job completion is not reported immediately when monitor is off (-ib +m)' -ib +m --rcfile=empty_ps1rc
+{ sleep 0 & } 2>/dev/null
+while kill -0 $! 2>/dev/null; do :; done
+(sleep 0 & wait)
+echo after_fg
+__IN__
+after_fg
+__OUT__
+__ERR__
+
+test_oe -e 0 'job completion is not reported immediately in subshell (-imb)' -imb --rcfile=empty_ps1rc
+(
+    { sleep 0 & } 2>/dev/null
+    while kill -0 $! 2>/dev/null; do :; done
+    (sleep 0 & wait)
+    echo after_sub
+)
+__IN__
+after_sub
+__OUT__
+__ERR__
+
 mkfifo sync
 
 # According to POSIX, a shell may, but is not required to, forget the job

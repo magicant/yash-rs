@@ -121,9 +121,13 @@ where
 
             let pgid = -job.pid;
             env.system.kill(pgid, Some(S::SIGCONT)).await?;
+            let mut job = env.jobs.get_mut(index).unwrap();
+            job.state_reported();
+            job.expect(ProcessState::Running);
+            let pid = job.pid;
 
             // Wait for the job to finish (or suspend again).
-            let result = env.wait_for_subshell_to_halt(job.pid).await?.1;
+            let result = env.wait_for_subshell_to_halt_with_notify(pid).await?.1;
 
             // Move the shell back to the foreground.
             if let Some(tty) = tty {
@@ -262,20 +266,27 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_executor::LocalPool;
     use futures_util::FutureExt as _;
     use std::cell::Cell;
+    use std::pin::pin;
     use std::rc::Rc;
+    use std::task::{Context, Waker};
     use yash_env::VirtualSystem;
     use yash_env::job::Job;
     use yash_env::job::Pid;
     use yash_env::job::ProcessResult;
+    use yash_env::option::Notify;
     use yash_env::option::Option::Interactive;
     use yash_env::option::State::On;
     use yash_env::source::Location;
     use yash_env::subshell::Config;
     use yash_env::system::Concurrent;
     use yash_env::system::GetPid as _;
+    use yash_env::system::Pipe as _;
+    use yash_env::system::Read as _;
     use yash_env::system::TcGetPgrp as _;
+    use yash_env::system::concurrency::Select as _;
     use yash_env::system::r#virtual::Process;
     use yash_env::system::r#virtual::SIGHUP;
     use yash_env::system::r#virtual::SIGINT;
@@ -780,5 +791,87 @@ mod tests {
                 )
             );
         })
+    }
+
+    #[test]
+    fn resume_job_by_index_reports_other_job_without_reporting_target() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut executor = LocalPool::new();
+        state.borrow_mut().executor = Some(Rc::new(executor.spawner()));
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        stub_tty(&state);
+
+        let concurrent = Rc::clone(&env.system);
+        let (fg_r, fg_w) = concurrent.pipe().unwrap();
+        let (bg_r, bg_w) = concurrent.pipe().unwrap();
+
+        let (fg_index, _bg_pid) = executor.run_until(async {
+            let (fg_pid, _) = Config::foreground()
+                .start(&mut env, async move |env, _| {
+                    let mut buf = [0; 1];
+                    _ = env.system.read(fg_r, &mut buf).await;
+                    env.exit_status = ExitStatus(9);
+                })
+                .await
+                .unwrap();
+            let fg_index = env.jobs.insert({
+                let mut job = Job::new(fg_pid);
+                job.job_controlled = true;
+                job.state_changed = true;
+                job.name = "fg job".to_string();
+                job
+            });
+            let (bg_pid, _) = Config::new()
+                .start(&mut env, async move |env, _| {
+                    let mut buf = [0; 1];
+                    _ = env.system.read(bg_r, &mut buf).await;
+                })
+                .await
+                .unwrap();
+            env.jobs.insert({
+                let mut job = Job::new(bg_pid);
+                job.state_changed = false;
+                job.name = "bg job".to_string();
+                job
+            });
+            (fg_index, bg_pid)
+        });
+
+        let mut fut = pin!(resume_job_by_index(&mut env, fg_index));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(fut.as_mut().poll(&mut cx).is_pending());
+        executor.run_until_stalled();
+        concurrent.peek();
+
+        concurrent
+            .write_all(bg_w, b"x")
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        concurrent.peek();
+        executor.run_until_stalled();
+        concurrent.peek();
+        assert!(fut.as_mut().poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[2] - Done                 bg job\n");
+        });
+
+        concurrent
+            .write_all(fg_w, b"x")
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        concurrent.peek();
+        executor.run_until_stalled();
+        concurrent.peek();
+        let result = executor.run_until(fut);
+        assert_eq!(result, Ok(ProcessResult::Exited(ExitStatus(9))));
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[2] - Done                 bg job\n");
+        });
     }
 }

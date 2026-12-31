@@ -292,7 +292,15 @@ $
 
 In this example, the `rm -r foo` job finishes while `rm -r bar` runs in the foreground. The background job's status change is automatically shown before the next prompt.
 
-(Since 3.9.1) When the [`notify`](../environment/options.md#notify--b) (`-b`) shell option is enabled, job status changes that occur while the shell is waiting for a command line at a prompt are reported immediately, and the prompt is printed again. (Immediate notification while waiting for a foreground job or executing commands is not yet implemented.)
+(Since 3.9.1) When the [`notify`](../environment/options.md#notify--b) (`-b`) shell option is enabled, job status changes are reported immediately:
+
+- while the shell is waiting for a command line at a prompt (after which the prompt is printed again),
+- while the shell is waiting for a foreground job or [command substitution] to finish, and
+- while the [`fg`], [`read`], or [`wait`] built-in is waiting.
+
+(Immediate notification between non-blocking commands, such as in a loop of built-ins, is not yet implemented.)
+
+Notifications are written to the current standard error. If standard error is redirected when a status change is reported, the notification is written to the redirected destination. Future versions of yash-rs may change this behavior to write notifications to the terminal (the original output destination) instead.
 
 Note that automatic notifications do not remove the reported job from the job list; jobs are only removed after their status is retrieved using the [`jobs`] or [`wait`] built-ins.
 
@@ -357,6 +365,7 @@ In yash-rs, jobs are currently defined as subshells, whereas POSIX.1-2024 treats
 [`bg`]: ../builtins/bg.md
 [`bg` built-in]: ../builtins/bg.md
 [command prompt]: prompt.md
+[command substitution]: ../language/words/command_substitution.md
 [exit status]: ../language/commands/exit_status.md
 [`fg`]: ../builtins/fg.md
 [`fg` built-in]: ../builtins/fg.md
@@ -366,6 +375,7 @@ In yash-rs, jobs are currently defined as subshells, whereas POSIX.1-2024 treats
 [`kill` built-in]: ../builtins/kill.md
 [pipeline]: ../language/commands/pipelines.md
 [prompt]: prompt.md
+[`read`]: ../builtins/read.md
 [special parameter]: ../language/parameters/special.md
 [subshell]: ../environment/index.html#subshells
 [`wait`]: ../builtins/wait.md

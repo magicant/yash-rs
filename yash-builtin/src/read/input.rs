@@ -23,8 +23,9 @@ use yash_env::prompt::GetPrompt;
 use yash_env::semantics::expansion::attr::AttrChar;
 use yash_env::semantics::expansion::attr::Origin;
 use yash_env::source::pretty::{Report, ReportType};
-use yash_env::system::concurrency::WriteAll;
-use yash_env::system::{Errno, Isatty, Read};
+use yash_env::system::concurrency::{WaitForSignals, WriteAll};
+use yash_env::system::{Errno, Isatty, Read, Wait};
+use yash_env::trap::SignalSystem;
 
 /// Error reading from the standard input
 ///
@@ -102,13 +103,16 @@ fn plain(value: char) -> AttrChar {
 /// the line read and a boolean value indicating whether the line was terminated
 /// by a delimiter. If the end of the input is reached before finding a
 /// delimiter, the boolean value is `false`.
+///
+/// While waiting for input, background job status changes are reported
+/// immediately if [`Env::notifies_job_status`] is true.
 pub async fn read<S>(
     env: &mut Env<S>,
     delimiter: u8,
     is_raw: bool,
 ) -> Result<(Vec<AttrChar>, bool), Error>
 where
-    S: Isatty + Read + WriteAll + 'static,
+    S: Isatty + Read + SignalSystem + Wait + WaitForSignals + WriteAll + 'static,
 {
     let mut result = Vec::new();
 
@@ -148,7 +152,7 @@ where
 /// If the input is not a valid UTF-8 sequence, this function returns an error.
 async fn read_char<S>(env: &mut Env<S>) -> Result<Option<char>, Error>
 where
-    S: Isatty + Read + WriteAll,
+    S: Isatty + Read + SignalSystem + Wait + WaitForSignals + WriteAll,
 {
     // Any character is at most 4 bytes in UTF-8.
     let mut buffer = [0; 4];
@@ -157,7 +161,7 @@ where
         // Read from the standard input byte by byte so that we don't consume
         // more than one character.
         let byte = std::slice::from_mut(&mut buffer[len]);
-        let count = env.system.read(Fd::STDIN, byte).await?;
+        let count = env.read_with_notify(Fd::STDIN, byte).await?;
         if count == 0 {
             // End of input
             return if len == 0 {
@@ -221,9 +225,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::FutureExt as _;
     use std::cell::RefCell;
+    use std::pin::pin;
+    use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
+    use yash_env::job::{Job, Pid, ProcessState};
+    use yash_env::option::{Interactive, Monitor, Notify, On};
+    use yash_env::system::concurrency::Select as _;
     use yash_env::system::r#virtual::FileBody;
+    use yash_env::system::r#virtual::Process;
+    use yash_env::system::r#virtual::SIGCHLD;
     use yash_env::system::r#virtual::SystemState;
+    use yash_env::system::r#virtual::VirtualSystem;
+    use yash_env::system::{Concurrent, Dup as _, Pipe as _};
+    use yash_env::test_helper::assert_stderr;
     use yash_env::test_helper::in_virtual_system;
 
     fn set_stdin<B: Into<Vec<u8>>>(system: &RefCell<SystemState>, bytes: B) {
@@ -387,6 +403,105 @@ mod tests {
             let result = read(&mut env, b'\n', false).await;
             assert_eq!(result, Err(Errno::EILSEQ.into()));
         });
+    }
+
+    #[test]
+    fn reports_background_job_completion_while_waiting_when_notify_is_on() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        let (reader, writer) = concurrent.pipe().unwrap();
+        env.system.dup2(reader, Fd::STDIN).unwrap();
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        state
+            .borrow_mut()
+            .processes
+            .insert(Pid(10), Process::with_parent_and_group(shell_pid, Pid(10)));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut fut = pin!(read(&mut env, b'\n', false));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(fut.as_mut().poll(&mut cx).is_pending());
+
+        {
+            let mut state = state.borrow_mut();
+            let _ = state
+                .processes
+                .get_mut(&Pid(10))
+                .unwrap()
+                .set_state(ProcessState::exited(0));
+            let _ = state
+                .processes
+                .get_mut(&shell_pid)
+                .unwrap()
+                .raise_signal(SIGCHLD);
+        }
+        concurrent.peek();
+        assert!(fut.as_mut().poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| {
+            assert_eq!(stderr, "[1] + Done                 bg job\n");
+        });
+
+        concurrent
+            .write_all(writer, b"hi\n")
+            .now_or_never()
+            .unwrap()
+            .unwrap();
+        concurrent.peek();
+        assert_eq!(fut.poll(&mut cx), Poll::Ready(Ok((attr_chars("hi"), true))));
+    }
+
+    #[test]
+    fn does_not_report_background_job_completion_when_notify_is_off() {
+        let system = VirtualSystem::new();
+        let state = Rc::clone(&system.state);
+        let mut env = Env::with_system(Rc::new(Concurrent::new(system)));
+        let concurrent = Rc::clone(&env.system);
+        let shell_pid = env.main_pid;
+        let (reader, _writer) = concurrent.pipe().unwrap();
+        env.system.dup2(reader, Fd::STDIN).unwrap();
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        state
+            .borrow_mut()
+            .processes
+            .insert(Pid(10), Process::with_parent_and_group(shell_pid, Pid(10)));
+        env.jobs.insert({
+            let mut job = Job::new(Pid(10));
+            job.state_changed = false;
+            job.name = "bg job".to_string();
+            job
+        });
+
+        let mut fut = pin!(read(&mut env, b'\n', false));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(fut.as_mut().poll(&mut cx).is_pending());
+
+        {
+            let mut state = state.borrow_mut();
+            let _ = state
+                .processes
+                .get_mut(&Pid(10))
+                .unwrap()
+                .set_state(ProcessState::exited(0));
+            let _ = state
+                .processes
+                .get_mut(&shell_pid)
+                .unwrap()
+                .raise_signal(SIGCHLD);
+        }
+        concurrent.peek();
+        assert!(fut.poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| assert_eq!(stderr, ""));
     }
 
     // TODO Test PS2 prompt

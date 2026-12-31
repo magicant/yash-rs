@@ -19,7 +19,6 @@
 use super::fd_reader_2::decode_line;
 use super::{Context, Input, Result};
 use crate::io::Fd;
-use crate::option::{Interactive, Monitor, Notify, On};
 use crate::prompt::GetPrompt;
 use crate::system::concurrency::{Select, WaitForSignals, WriteAll};
 use crate::system::{Read, Signals, Wait};
@@ -33,11 +32,10 @@ use std::slice::from_mut;
 /// reports job status changes while waiting for input
 ///
 /// This is the counterpart of [`FdReader2`](super::FdReader2) for the main
-/// input of an interactive shell. When the [`Interactive`], [`Monitor`], and
-/// [`Notify`] shell options are all enabled and a job's status changes while
-/// this object is waiting for input, it prints a newline followed by the status
-/// report to standard error, and re-prints the prompt if a [`GetPrompt`] hook is
-/// registered in [`Env::any`].
+/// input of an interactive shell. When [`Env::notifies_job_status`] is true and
+/// a job's status changes while this object is waiting for input, it prints a
+/// newline followed by the status report to standard error, and re-prints the
+/// prompt if a [`GetPrompt`] hook is registered in [`Env::any`].
 ///
 /// If `SIGINT` is caught while waiting for input in an interactive shell and
 /// the `SIGINT` trap action is [`Action::Default`](crate::trap::Action::Default),
@@ -88,9 +86,7 @@ where
         // expansion) before reading any ready input.
         check_default_sigint(env).await?;
 
-        let notifies = [Interactive, Monitor, Notify]
-            .into_iter()
-            .all(|option| env.options.get(option) == On);
+        let notifies = env.notifies_job_status();
         if notifies {
             // Enable SIGCHLD before checking statuses so that no change is
             // missed between the check and the wait.
@@ -199,7 +195,9 @@ async fn reprint_prompt<S: WriteAll + 'static>(env: &mut Env<S>, context: &Conte
 mod tests {
     use super::*;
     use crate::job::{Job, Pid, ProcessState};
+    use crate::option::{Interactive, Monitor, Notify, On};
     use crate::source::Location;
+    use crate::stack::Frame;
     use crate::system::r#virtual::{Process, SIGCHLD, SIGINT, SystemState, VirtualSystem};
     use crate::system::{Concurrent, Pipe as _};
     use crate::test_helper::assert_stderr;
@@ -663,5 +661,28 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(line, "echo first\n");
+    }
+
+    #[test]
+    fn job_completion_is_not_reported_in_subshell() {
+        let (mut env, state) = env_with_running_job_42();
+        env.options.set(Interactive, On);
+        env.options.set(Monitor, On);
+        env.options.set(Notify, On);
+        let shell_pid = env.main_pid;
+        let system = Rc::clone(&env.system);
+        let (reader_fd, _writer_fd) = system.pipe().unwrap();
+        let mut cx = TaskContext::from_waker(Waker::noop());
+
+        let mut env = env.push_frame(Frame::Subshell);
+        let ref_env = RefCell::new(&mut *env);
+        let mut reader = InteractiveFdReader::new(reader_fd, &ref_env);
+        let context = Context::default();
+        let mut future = pin!(reader.next_line(&context));
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+
+        finish_job_42(&state, &system, shell_pid);
+        assert!(future.poll(&mut cx).is_pending());
+        assert_stderr(&state, |stderr| assert_eq!(stderr, ""));
     }
 }

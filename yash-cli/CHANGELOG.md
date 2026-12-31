@@ -14,9 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - In an interactive shell with job control and the `notify` (`-b`) option
-  enabled, background job status changes that occur while waiting for a command
-  line at a prompt are now reported immediately, followed by re-printing the
-  prompt.
+  enabled, background job status changes are now reported immediately while
+  waiting for a command line at a prompt (followed by re-printing the prompt),
+  while waiting for a foreground job or command substitution, and while waiting
+  in the `fg`, `read`, and `wait` built-ins.
 
 ### Changed
 
@@ -26,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In an interactive shell, reaching EOF in the middle of an incomplete command
   now returns to the prompt after reporting the syntax error instead of exiting
   the shell.
+
+### Fixed
+
+- The `wait` built-in without operands no longer discards the exit statuses of
+  jobs that have already finished when it is interrupted by a signal while other
+  jobs are still running.
 
 ## [3.9.0] - 2026-12-27
 

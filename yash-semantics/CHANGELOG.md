@@ -13,10 +13,16 @@ Terminology: A _public dependency_ is one that’s exposed through this crate’
 public API (e.g., re-exported types).
 A _private dependency_ is used internally and not visible to downstream users.
 
-## [0.22.1] - Unreleased
+## [0.23.0] - Unreleased
 
 ### Changed
 
+- Command substitution expansion now immediately reports status changes of owned
+  background jobs while waiting for output and termination when
+  `Env::notifies_job_status` is true.
+- Interruptible built-in execution now prioritizes a ready default-action
+  `SIGINT` before polling the built-in future so ready input is not consumed
+  before interrupting.
 - `interactive_read_eval_loop` now calls `Lexer::reset` instead of
   `Lexer::flush` when recovering from a syntax error or interrupt, clearing
   end-of-input and input-error states so reading can continue (for example,
@@ -24,7 +30,8 @@ A _private dependency_ is used internally and not visible to downstream users.
 - `interactive_read_eval_loop` now recovers from `std::io::ErrorKind::Interrupted`
   input errors without printing an error message or changing `env.exit_status`.
 - Public dependency versions:
-    - yash-env 0.18.0 → 0.18.1
+    - yash-env 0.18.0 → 0.19.0
+    - yash-syntax 0.26.0 → 0.27.0
 
 ## [0.22.0] - 2026-12-27
 
@@ -638,7 +645,7 @@ A _private dependency_ is used internally and not visible to downstream users.
 
 - Initial implementation of the `yash-semantics` crate
 
-[0.22.1]: https://github.com/magicant/yash-rs/releases/tag/yash-semantics-0.22.1
+[0.23.0]: https://github.com/magicant/yash-rs/releases/tag/yash-semantics-0.23.0
 [0.22.0]: https://github.com/magicant/yash-rs/releases/tag/yash-semantics-0.22.0
 [0.21.0]: https://github.com/magicant/yash-rs/releases/tag/yash-semantics-0.21.0
 [0.20.0]: https://github.com/magicant/yash-rs/releases/tag/yash-semantics-0.20.0
